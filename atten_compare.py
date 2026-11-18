@@ -2388,8 +2388,11 @@ def observer_error_table(pixels, ref_cubes, edges, *, min_abundance=1e-15,
     """Per (species, environment box) ingredients of an observer's ζ error.
 
     KoSens ``observer_error_table_3d``: fitting with constant-ζ models at an FUV
-    field off by δ = log10(χ_adopt/χ_true) gives
-    log10(ζ_fit/ζ_true) = −ε_att − (S_χ/S_ζ)·δ.  Per cell: Δ (``shift_dex``,
+    field off by δ = log10(χ_adopt/χ_true) gives log10(ζ_fit/ζ_true) ≃ −(S_χ/S_ζ)·δ;
+    ignoring attenuation adds Δ = log10(ζ_match/ζ_const), so the corrected rate is
+    log10 ζ_corr = log10 ζ_fit + median(Δ) ± σ_stat, σ_stat² = σ_fit²
+    + (median(r)² + σ_r²)·σ_δ², with σ_sys,± the p84/p16 offsets of Δ.
+    Per cell: Δ (``shift_dex``,
     unmatched = 0), Δ_lin = −P/S_ζ with P = log10(X_att/X_const) (= R), lin_ratio
     = Δ/Δ_lin (only on matched 0 < Δ ≤ ``ambiguous_dex`` cells), S_ζ
     (``slope_dex``), S_χ (central differences of the reference cube along χ),
@@ -2482,7 +2485,7 @@ def observer_table_tex(table):
         return f"${med:.2f}^{{+{hi - med:.2f}}}_{{-{med - lo:.2f}}}$"
 
     lines = [r"\begin{tabular}{llcccc}", r"\hline",
-             r"Species & box & $\epsilon_\mathrm{att}$ [dex] & $S_{\chi_0}/S_{\zeta_H}$ & $D$ "
+             r"Species & box & $\Delta$ [dex] & $S_{\chi_0}/S_{\zeta_H}$ & $D$ "
              r"& $f_{\Delta=0}$ \\", r"\hline"]
     for _, row in table[table["reliable"]].iterrows():
         lines.append(f"{row['species']} & {row['environment']} & {pm(row, 'Delta')} & "

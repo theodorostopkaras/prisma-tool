@@ -96,6 +96,15 @@ if it is among the N largest in at least one plotted model). The **share bars**
 below give each channel's % of the total heating / cooling, with the attenuated
 overlay grid hatched next to the main grid at every x value.
 
+**Grids → Ices** (grids with grain-surface `J…` species) shows the ice composition
+of every slice plane at the current Maps slider position. Each ice's share of the
+total ice is the number fraction f_i = X_i / Σ_J X_J of clump-integrated
+abundances (`ice_composition.py`; all J species, isotopologues included, so
+Σ f = 1). Left: the dominant ice of each model on the native grid (no
+interpolation; hover lists the top three). Right: the mean f_i of every ice over
+the slice's models (each model weighted equally), largest first, log x axis. Each
+plane has its own slice slider, initialised from the Maps slider when a grid loads.
+
 ## Model setup (JSON configs)
 
 The **Model setup** tab scans PDR configuration files next to the grid:
@@ -358,13 +367,53 @@ maps. Requires:
 
 - Main grid + line intensities loaded
 
-Provide JSON mappings of spectroscopic line keys to FITS paths and optional
-per-line errors. Output includes fitted n_H, χ, and ζ maps and reduced χ² maps
-(written to the chosen output directory).
+Add one row per observed line (**Add line** / **Remove**). **Add maps…** opens a
+file window that accepts several FITS maps at once; each file becomes its own row
+(blank rows are replaced), and you then pick the **Line** for each:
 
-With an attenuated line-intensity overlay loaded and **ε_att** ticked, the maps are
-refitted with the attenuated grids (``fitted_atten_*``) and
-ε_att (Eq. 16) = log₁₀(ζ_atten / ζ_const) is shown and written to
+- **Line**: picked from the loaded line intensities, named by transition and rest
+  frequency, e.g. `CO(3-2) 345.796 GHz` (the frequency identifies the line, as the KoSens
+  `SPECIES-<freq>ghz` tokens do, so lines with the same printed label are never merged).
+  Lines are listed per species in transition order; typing filters. An observed ratio map
+  is named `A/B`; only a `/` outside brackets marks a ratio, so `C+(3/2-1/2)` is a line.
+- **Observed map**: 2-D FITS path (**Browse**).
+- **Error**: a number (absolute, in map units) or an error FITS map (**Browse**); blank
+  uses 20 % of the map.
+
+**Column density N_H map** (optional, FITS with **Browse**, or a number in cm⁻²): every
+observed line map and its error are divided by it, and every model intensity by that
+model's clump N_H = N(H) + 2 N(H₂) + N(H⁺), so lines are fitted as intensity per H column
+(KoSens `column_density_map` + `correction_col_dens`). Pass N_H (≈ 2 N(H₂) in molecular
+gas), not N(H₂). Ratios are unaffected (N cancels). Left blank, raw intensities are fitted,
+which is only meaningful for line ratios. N_H depends only on the density structure, so
+the main-grid N_H is used for the attenuated refit too.
+
+While a fit runs, a progress bar under **Run map fit** shows the stage (model cubes
+per line, then the map rows; the attenuated refit gets the second half of the bar).
+
+Output includes fitted n_H, χ, and ζ maps and reduced χ² maps
+(written to the chosen output directory). The derived maps (n_H, χ, ζ, reduced χ²,
+dominant line, Δ) and the single χ² plots are shown three per row (two on narrower
+windows); the multi-panel KDE, corner and contour figures keep a full row.
+
+**Fit method**: **χ² minimum** (default) reports the lowest-χ² grid cell.
+**Bayesian grid posterior** weights every grid cell by exp(−χ²/2) × a log-uniform prior
+and reports, per pixel, the marginal median of each parameter, a σ map
+(½(q₈₄ − q₁₆) in dex) and an **edge probability** map (posterior mass in the outermost
+grid cells). Both use the same χ² and errors. Bayesian FITS are written as
+``fitted_bayes_*`` (header ``FITMETH``) next to the χ² ones. The **Uncertainties** row
+shows the σ maps (χ² method: only with *uncertainty maps*) and the edge map, each titled
+with its prior-only value, and a **posterior corner plot** at the χ² analysis pixel (1-D
+marginals on the diagonal, 2-D marginals with 68 % / 95 % credible contours below it) is
+shown under the χ² plots. The collapsible **How the fit works** panel at the top of the tab
+(`docs/map_fit_method.md`) explains both methods, how to read the outputs and what the
+uncertainties leave out.
+
+With an attenuated line-intensity overlay loaded and **Δ** ticked, the maps are
+refitted with the attenuated grids (``fitted_atten_*``). The attenuated-CR n_H, χ and ζ
+maps are shown in a row under the constant-CR ones, each pair on one shared colour range
+so the shift is visible, and
+the attenuation shift Δ = log₁₀(ζ_atten / ζ_const) (the paper's ζ_match/ζ_const) is shown and written to
 ``fitted_<z>_atten_shift_dex.fits``. **Distance / circle radii / scale bar** draw
 circles of physical radius (pc) at the map centre and a scale bar on every
 fitted map.
@@ -412,7 +461,7 @@ below the detection limit enter at Δ = 0 and R = 0, and no species is excluded.
 **Compute** builds both cubes and runs the per-cell shift search (the slow
 part); every threshold then applies instantly to the cached cells. Each step
 has "How to read" panels, and the **Guide** sub-tab renders
-`docs/attenuation_workflow.md`, `docs/probe_margin_explained.md` and `docs/attenuation_good_values.md` (name mapping, 3-D mode, and
+`docs/attenuation_workflow.md`, `docs/probe_margin_explained.md`, `docs/map_fit_method.md` and `docs/attenuation_good_values.md` (name mapping, 3-D mode, and
 the good value of every quantity).
 
 Implementation: `atten_compare.py` (numerics checked by

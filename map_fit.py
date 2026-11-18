@@ -32,6 +32,8 @@ except ImportError:  # pragma: no cover
     go = None
 
 from map_fit_extras import (
+    is_ratio_name,
+    split_ratio_name,
     BLUE,
     GREEN,
     NC,
@@ -601,8 +603,8 @@ def _create_ratios_from_data(line_names_only, observed_data, observed_errors, fi
         for ratio_name, ratio_dict in ratio_dicts.items():
             ratio_data[ratio_name] = ratio_dict['grid']
             
-            if '/' in ratio_name:
-                num_name, den_name = ratio_name.split('/', 1)
+            if is_ratio_name(ratio_name):
+                num_name, den_name = split_ratio_name(ratio_name)
                 if num_name in observed_data and den_name in observed_data:
                     num_data = observed_data[num_name]
                     den_data = observed_data[den_name]
@@ -1701,8 +1703,8 @@ def fit_fits_maps_to_grids(observed_fits_files,
     )
     
     # Separate line names from ratio names
-    line_names_only = [name for name in observed_fits_files.keys() if '/' not in name]
-    ratio_names_provided = [name for name in observed_fits_files.keys() if '/' in name]
+    line_names_only = [name for name in observed_fits_files.keys() if not is_ratio_name(name)]
+    ratio_names_provided = [name for name in observed_fits_files.keys() if is_ratio_name(name)]
     
     # Handle provided ratios
     ratio_data = {}
@@ -1760,7 +1762,7 @@ def fit_fits_maps_to_grids(observed_fits_files,
     
     # Extract ratio grids from model grids
     ratio_grids = {}
-    ratio_names_in_grids = [name for name in grid_dicts.keys() if '/' in name]
+    ratio_names_in_grids = [name for name in grid_dicts.keys() if is_ratio_name(name)]
     if ratio_names_in_grids:
         print(f"{GREEN}Found {len(ratio_names_in_grids)} ratio(s) already provided in grid_dicts: {ratio_names_in_grids}{NC}")
         for ratio_name in ratio_data.keys():
@@ -1930,8 +1932,8 @@ def fit_fits_maps_to_grids(observed_fits_files,
     try:
         if fig_dir_PATH and or_PATH:
             os.chdir(fits_output_dir)
-        fits.PrimaryHDU(data=x_param_map, header=x_header).writeto(x_fits_name, overwrite=True)
-        fits.PrimaryHDU(data=y_param_map, header=y_header).writeto(y_fits_name, overwrite=True)
+        fits.PrimaryHDU(data=x_param_map, header=x_header).writeto(x_fits_path, overwrite=True)
+        fits.PrimaryHDU(data=y_param_map, header=y_header).writeto(y_fits_path, overwrite=True)
     finally:
         os.chdir(or_PATH if (fig_dir_PATH and or_PATH) else original_dir)
 
@@ -2222,6 +2224,98 @@ def _parameter_confidence_width_dex(chi2_grid, values_1d, keep_axis, chi2_min, d
     log_sel = np.log10(selected)
     return 0.5 * float(log_sel.max() - log_sel.min())
 #-----------------------------------------------------------------------------------------------------------
+def _axis_cell_edges(values_1d):
+    """Cell edges around grid nodes, in log10 when all values are > 0, else linear.
+
+    Each node is the centre of a cell bounded by the mid-points to its neighbours;
+    the outer cells extend half a step beyond the first and last node. Returns
+    ``(edges, is_log)`` with ``len(edges) == len(values_1d) + 1``.
+    """
+    v = np.asarray(values_1d, dtype=float)
+    if not np.all(np.isfinite(v)) or np.any(np.diff(v) <= 0):
+        raise ValueError('grid axis values must be finite and strictly increasing')
+    is_log = bool(np.all(v > 0))
+    c = np.log10(v) if is_log else v
+    if c.size == 1:
+        return np.array([c[0] - 0.5, c[0] + 0.5]), is_log
+    mid = 0.5 * (c[1:] + c[:-1])
+    edges = np.concatenate(([c[0] - (mid[0] - c[0])], mid, [c[-1] + (c[-1] - mid[-1])]))
+    return edges, is_log
+#-----------------------------------------------------------------------------------------------------------
+def _grid_posterior(chi2_grid, x_values, y_values, z_values):
+    """Normalised posterior probability per grid cell from a chi^2 cube.
+
+    P(theta_k | d) ∝ exp(-(chi2_k - chi2_min) / 2) * Δlog x_k Δlog y_k Δlog z_k
+
+    i.e. a Gaussian likelihood L = exp(-chi^2/2) (the same chi^2 as the minimum
+    fit, so the same observed errors) times a prior that is uniform in log10 of
+    each axis over the grid range (linear-uniform for an axis with values <= 0).
+    The cell widths Δ come from ``_axis_cell_edges``. Cube order is (z, y, x).
+    Non-finite chi^2 cells get zero probability. Returns an all-NaN cube when no
+    cell is finite. Subtracting chi2_min only rescales L, avoiding underflow.
+    """
+    chi2 = np.asarray(chi2_grid, dtype=float)
+    finite = np.isfinite(chi2)
+    if not finite.any():
+        return np.full(chi2.shape, np.nan)
+    wx, wy, wz = (np.diff(_axis_cell_edges(v)[0]) for v in (x_values, y_values, z_values))
+    prior = wz[:, None, None] * wy[None, :, None] * wx[None, None, :]
+    like = np.where(finite, np.exp(-0.5 * (chi2 - np.min(chi2[finite]))), 0.0)
+    post = like * prior
+    return post / post.sum()
+#-----------------------------------------------------------------------------------------------------------
+def _marginal_quantiles(post, values_1d, keep_axis, q=(0.16, 0.5, 0.84)):
+    """Quantiles of the 1-D marginal posterior along ``keep_axis``.
+
+    The posterior is summed over the other axes; each node's probability is spread
+    uniformly over its cell (in log10 for positive axes), so the cumulative
+    distribution is piecewise linear between cell edges and is inverted by linear
+    interpolation. For a log axis the 16/50/84 % quantiles of a Gaussian in log10
+    give median = mu and ½(log q84 - log q16) = sigma. Returns values in the axis's
+    own (linear) units; NaN when the posterior is undefined.
+    """
+    post = np.asarray(post, dtype=float)
+    if not np.all(np.isfinite(post)):
+        return tuple(np.nan for _ in q)
+    other = tuple(a for a in range(post.ndim) if a != keep_axis)
+    marg = post.sum(axis=other)
+    edges, is_log = _axis_cell_edges(values_1d)
+    cdf = np.concatenate(([0.0], np.cumsum(marg)))
+    cdf /= cdf[-1]
+    out = np.interp(q, cdf, edges)
+    return tuple(10.0 ** out if is_log else out)
+#-----------------------------------------------------------------------------------------------------------
+def _credible_density_levels(prob, cell_area, levels=(0.68, 0.95)):
+    """Density thresholds of the highest-posterior-density regions of a 2-D marginal.
+
+    ``prob`` is the probability per cell (sums to 1) and ``cell_area`` its area (e.g.
+    Δlog x Δlog y). Cells are ranked by density p/area; the threshold for level q is
+    the density of the cell at which the cumulative probability first reaches q, so
+    the region {density >= threshold} is the smallest one holding at least q of the
+    probability. Returns one density per level (same order), NaN for an empty input.
+    """
+    prob = np.asarray(prob, dtype=float).ravel()
+    dens = prob / np.asarray(cell_area, dtype=float).ravel()
+    if not np.all(np.isfinite(dens)) or prob.sum() <= 0:
+        return tuple(np.nan for _ in levels)
+    order = np.argsort(dens)[::-1]
+    cum = np.cumsum(prob[order]) / prob.sum()
+    return tuple(float(dens[order[min(np.searchsorted(cum, q), cum.size - 1)]])
+                 for q in levels)
+#-----------------------------------------------------------------------------------------------------------
+def _edge_probability(post):
+    """Posterior mass in the outermost layer of cells on any axis (0..1).
+
+    A value near 1 means the data prefer the grid boundary: the true solution may lie
+    outside the grid and the median/interval are truncated by the grid range. Axes
+    with fewer than 3 nodes have no interior and are ignored; NaN if none is left.
+    """
+    post = np.asarray(post, dtype=float)
+    if not np.all(np.isfinite(post)) or not any(n >= 3 for n in post.shape):
+        return np.nan
+    inner = post[tuple(slice(1, -1) if n >= 3 else slice(None) for n in post.shape)].sum()
+    return float(1.0 - inner)
+#-----------------------------------------------------------------------------------------------------------
 def _fit_pixel_3d_with_uncertainty(obs_values, obs_errs, grid_arrays,
                                    X_mesh, Y_mesh, Z_mesh,
                                    x_values, y_values, z_values,
@@ -2433,7 +2527,7 @@ def _plot_2d_diagnostic_map(data_map, title, cbar_label, output_name,
 #-----------------------------------------------------------------------------------------------------------
 def _create_model_ratios_3d(line_names_only, grid_dicts_3d):
     """Create 3D model ratio grids from line grids when not already provided."""
-    existing = {name for name in grid_dicts_3d if '/' in name}
+    existing = {name for name in grid_dicts_3d if is_ratio_name(name)}
     ratio_dicts = create_transition_ratios_3d(line_names_only, grid_dicts_3d)
     new_ratios = {}
     for ratio_name, ratio_dict in ratio_dicts.items():
@@ -2580,6 +2674,30 @@ def interactive_pixel_map(source,
     fig.update_yaxes(autorange=True)
     return fig
 #-----------------------------------------------------------------------------------------------------------
+def _resolve_column_density_divisor(column_density):
+    """N_H divisor [cm^-2]: a positive number or a 2-D FITS map path.
+
+    Subset of KoSens ``grid_functions._resolve_column_density_divisor`` (no 3-D
+    cube -> moment 0, no directory lookup).
+    """
+    if isinstance(column_density, (numbers.Number, np.ndarray)):
+        return column_density
+    data, _ = _read_fits_2d(os.path.expanduser(str(column_density)))
+    return np.asarray(data, dtype=float)
+
+
+def _divide_by_column_density(data, divisor):
+    """``data / N_H`` (scalar or same-shape map), as KoSens.
+
+    N_H <= 0 gives inf / negative values whose errors fail the fit's
+    ``err > 0`` finite-pixel mask, so those pixels are left out of the fit.
+    """
+    if np.ndim(divisor) and np.shape(data) != np.shape(divisor):
+        raise ValueError(f"Column density map shape {np.shape(divisor)} does not match "
+                         f"the observed map shape {np.shape(data)}.")
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return data / divisor
+#-----------------------------------------------------------------------------------------------------------
 def fit_fits_maps_to_grids_3d(observed_fits_files,
                               grid_dicts_3d,
                               x_axis_name,
@@ -2625,7 +2743,10 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
                               target_units='K km/s',
                               species_info=None,
                               create_ratios=False,
-                              create_model_ratios=False):
+                              create_model_ratios=False,
+                              column_density_map=None,
+                              fit_method='chi2',
+                              progress=None):
     """
     Fit observed FITS intensity maps to 3D grid models (density, FUV/CRIR, mass).
 
@@ -2684,6 +2805,21 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
         Build missing 3D model ratio grids via ``create_transition_ratios_3d``.
     create_ratios : bool, optional
         Build observed ratio maps from lines (2D) before fitting.
+    column_density_map : float or str, optional
+        N_H = N(H) + 2 N(H2) + N(H+) [cm^-2] (scalar or 2D FITS path). Every
+        observed line map and its error map are divided by it before the fit
+        (intensity per H column). Use only with grids divided by each model's
+        clump N_H; pass N_H (~2 N(H2) in molecular gas), not N(H2). Ratios cancel.
+    fit_method : {'chi2', 'bayes'}, optional
+        ``'chi2'`` (default): best-fit grid cell = chi^2 minimum; sigma maps (when
+        ``create_uncertainty_maps``) from the profiled Δchi^2 interval.
+        ``'bayes'``: grid posterior P ∝ exp(-chi^2/2) x log-uniform prior
+        (``_grid_posterior``); parameter maps are the marginal medians, sigma maps
+        are ½(log q84 - log q16) in dex, and ``edge_prob_map`` is the posterior
+        mass in the outermost grid cells. Uncertainty maps are always produced.
+        Same chi^2 and observed errors as ``'chi2'``.
+    progress : callable, optional
+        ``progress(frac, message)`` called after each map row (frac 0..1).
 
     Returns
     -------
@@ -2694,6 +2830,11 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
     """
     if not isinstance(observed_fits_files, dict) or not isinstance(grid_dicts_3d, dict):
         raise ValueError("observed_fits_files and grid_dicts_3d must be dictionaries")
+    if fit_method not in ('chi2', 'bayes'):
+        raise ValueError(f"fit_method must be 'chi2' or 'bayes', got {fit_method!r}")
+    bayes = fit_method == 'bayes'
+    if bayes:
+        create_uncertainty_maps = True  # the posterior gives the intervals for free
 
     missing_grids = [line for line in observed_fits_files if line not in grid_dicts_3d]
     if missing_grids:
@@ -2712,7 +2853,7 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
 
     if create_model_ratios:
         new_ratios = _create_model_ratios_3d(
-            [n for n in observed_fits_files if '/' not in n],
+            [n for n in observed_fits_files if not is_ratio_name(n)],
             grid_dicts_3d,
         )
         if new_ratios:
@@ -2730,9 +2871,17 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
     observed_data, observed_errors, first_header, ny, nx = _read_observed_data(
         observed_fits_files, target_units, species_info, error_fraction, obs_errors
     )
+    if column_density_map is not None:
+        # KoSens: intensity per H column. Pair with grids divided by the model N_H.
+        divisor = _resolve_column_density_divisor(column_density_map)
+        for name in observed_data:
+            observed_data[name] = _divide_by_column_density(observed_data[name], divisor)
+            observed_errors[name] = _divide_by_column_density(observed_errors[name], divisor)
+        print(f"{GREEN}Divided {len(observed_data)} line map(s) and their errors by the column "
+              f"density; the grids must be divided by the model N_H too.{NC}")
 
-    line_names_only = [n for n in observed_fits_files if '/' not in n]
-    ratio_names_provided = [n for n in observed_fits_files if '/' in n]
+    line_names_only = [n for n in observed_fits_files if not is_ratio_name(n)]
+    ratio_names_provided = [n for n in observed_fits_files if is_ratio_name(n)]
 
     ratio_data = {}
     ratio_errors = {}
@@ -2877,6 +3026,7 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
         x_sigma_map = np.full((ny, nx), np.nan)
         y_sigma_map = np.full((ny, nx), np.nan)
         z_sigma_map = np.full((ny, nx), np.nan)
+    edge_prob_map = np.full((ny, nx), np.nan) if bayes else None
 
     if create_chi2_dominant_map and dominant_species_order:
         chi2_dominant_index_map = np.full((ny, nx), np.nan)
@@ -2884,6 +3034,8 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
         chi2_dominant_index_map = None
 
     for i in tqdm(range(ny), desc="Processing rows"):
+        if progress is not None:
+            progress(i / ny, f'Fitting map row {i + 1} of {ny}')
         for j in range(nx):
             if not ref_mask[i, j]:
                 continue
@@ -2913,9 +3065,27 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
                 if chi2_grid is None or not np.any(np.isfinite(chi2_grid)):
                     continue
 
-                x_param, y_param, z_param = _best_fit_from_chi2(
-                    chi2_grid, X_mesh, Y_mesh, Z_mesh,
-                )
+                if bayes and np.nanmin(chi2_grid) >= _CHI2_MAX_CONTRIB:
+                    # Every cell hit the chi^2 cap (no model within ~1e4 sigma, or the
+                    # model is NaN everywhere): the posterior would equal the prior.
+                    continue
+                if bayes:
+                    post = _grid_posterior(chi2_grid, x_values_1d, y_values_1d, z_values_1d)
+                    params, sigmas = [], []
+                    for vals, axis in ((x_values_1d, 2), (y_values_1d, 1), (z_values_1d, 0)):
+                        q16, q50, q84 = _marginal_quantiles(post, vals, axis)
+                        params.append(q50)
+                        if np.all(vals > 0):
+                            sigmas.append(0.5 * (np.log10(q84) - np.log10(q16)))
+                        else:
+                            sigmas.append(0.5 * (q84 - q16))
+                    x_param, y_param, z_param = params
+                    x_sigma_map[i, j], y_sigma_map[i, j], z_sigma_map[i, j] = sigmas
+                    edge_prob_map[i, j] = _edge_probability(post)
+                else:
+                    x_param, y_param, z_param = _best_fit_from_chi2(
+                        chi2_grid, X_mesh, Y_mesh, Z_mesh,
+                    )
 
                 chi2_min_pix = float(np.nanmin(chi2_grid))
                 n_obs = len(obs_values)
@@ -2925,7 +3095,7 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
                     chi2_min_map[i, j] = chi2_min_pix
                     chi2_red_map[i, j] = chi2_red_pix
 
-                if create_uncertainty_maps:
+                if create_uncertainty_maps and not bayes:
                     x_sigma_map[i, j] = _parameter_confidence_width_dex(
                         chi2_grid, x_values_1d, 2, chi2_min_pix, uncertainty_delta_chi2,
                     )
@@ -2976,6 +3146,8 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
     x_header = _create_output_header(first_header, x_axis_name, x_axis_units, x_param_map)
     y_header = _create_output_header(first_header, y_axis_name, y_axis_units, y_param_map)
     z_header = _create_output_header(first_header, z_axis_name, z_axis_units, z_param_map)
+    for hdr in (x_header, y_header, z_header):
+        hdr['FITMETH'] = (fit_method, 'chi2 = minimum cell; bayes = posterior median')
 
     print('-'*30)
     print(f"{BLUE}Saving 3D-fit parameter FITS maps{NC}")
@@ -2984,9 +3156,9 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
     try:
         if fig_dir_PATH and or_PATH:
             os.chdir(fits_output_dir)
-        fits.PrimaryHDU(data=x_param_map, header=x_header).writeto(x_fits_name, overwrite=True)
-        fits.PrimaryHDU(data=y_param_map, header=y_header).writeto(y_fits_name, overwrite=True)
-        fits.PrimaryHDU(data=z_param_map, header=z_header).writeto(z_fits_name, overwrite=True)
+        fits.PrimaryHDU(data=x_param_map, header=x_header).writeto(x_fits_path, overwrite=True)
+        fits.PrimaryHDU(data=y_param_map, header=y_header).writeto(y_fits_path, overwrite=True)
+        fits.PrimaryHDU(data=z_param_map, header=z_header).writeto(z_fits_path, overwrite=True)
     finally:
         os.chdir(or_PATH if (fig_dir_PATH and or_PATH) else original_dir)
 
@@ -3008,6 +3180,10 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
             (f"{output_prefix}_chi2_reduced.fits", chi2_red_map, 'chi2_reduced', '',
              'Reduced chi^2 per pixel (chi2_min / dof)'),
         ]
+        if bayes:
+            sigma_specs.append(
+                (f"{output_prefix}_edge_prob.fits", edge_prob_map, 'edge_prob', '',
+                 'Posterior probability in the outermost grid cells (0..1)'))
 
         print('-'*30)
         print(f"{BLUE}Saving 3D-fit uncertainty / chi^2 FITS maps{NC}")
@@ -3019,8 +3195,8 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
             for fname, data_map, pname, punits, comment in sigma_specs:
                 header = _create_output_header(first_header, pname, punits, data_map)
                 header['COMMENT'] = comment
-                fits.PrimaryHDU(data=data_map, header=header).writeto(fname, overwrite=True)
                 full_path = os.path.join(fits_output_dir, fname)
+                fits.PrimaryHDU(data=data_map, header=header).writeto(full_path, overwrite=True)
                 uncertainty_fits_paths[pname] = full_path
                 print(f"{GREEN}Saved {pname} map: {full_path}{NC}")
         finally:
@@ -3048,7 +3224,7 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
                 os.chdir(fits_output_dir)
             fits.PrimaryHDU(
                 data=chi2_dominant_index_map, header=dom_header,
-            ).writeto(dom_fname, overwrite=True)
+            ).writeto(os.path.join(fits_output_dir, dom_fname), overwrite=True)
         finally:
             os.chdir(or_PATH if (fig_dir_PATH and or_PATH) else original_dir)
         chi2_dominant_fits_path = os.path.join(fits_output_dir, dom_fname)
@@ -3177,6 +3353,9 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
             print(f"{ORANGE}Warning: no valid data for chi2_analysis_3d; skipping.{NC}")
 
     result = {
+        'fit_method': fit_method,
+        # 1-D fit axes (cube order z, y, x), whatever the grid's mesh key names are
+        'axis_values': {'x': x_values_1d, 'y': y_values_1d, 'z': z_values_1d},
         'x_param_map': x_param_map,
         'y_param_map': y_param_map,
         'z_param_map': z_param_map,
@@ -3217,6 +3396,18 @@ def fit_fits_maps_to_grids_3d(observed_fits_files,
             'z_sigma_map': z_sigma_map,
             'uncertainty_fits_paths': uncertainty_fits_paths,
         })
+    if bayes:
+        # Prior-only reference values: a posterior σ or edge probability close to
+        # these means the data do not constrain that parameter.
+        prior = _grid_posterior(np.zeros(X_mesh.shape), x_values_1d, y_values_1d, z_values_1d)
+        result['edge_prob_map'] = edge_prob_map
+        result['edge_prob_prior'] = _edge_probability(prior)
+        result['sigma_prior'] = {}
+        for key, vals, axis in (('x', x_values_1d, 2), ('y', y_values_1d, 1),
+                                ('z', z_values_1d, 0)):
+            q16, _, q84 = _marginal_quantiles(prior, vals, axis)
+            result['sigma_prior'][key] = (0.5 * (np.log10(q84) - np.log10(q16))
+                                          if np.all(vals > 0) else 0.5 * (q84 - q16))
     if chi2_dominant_index_map is not None:
         result.update({
             'chi2_dominant_index_map': chi2_dominant_index_map,

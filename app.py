@@ -93,6 +93,7 @@ import map_fit_extras as mfe
 import probe_ranking as pr
 import atten_compare as ac
 import transition_fronts as tf
+import ice_composition as ic
 import update_check as uc
 
 
@@ -465,20 +466,6 @@ PROBE_METRIC_OPTIONS = [
     {'label': ' Variation factor V', 'value': 'variation_factor'},
 ]
 
-_MAP_FIT_MAPS_EXAMPLE = (
-    '{\n'
-    '  "H13CO+(1-0)": "/path/to/dr21_h13co+10_-10_20_repro.fits",\n'
-    '  "HCO+(1-0)": "/path/to/dr21_hco+10_-30_30_repro.fits",\n'
-    '  "CO(3-2)": "/path/to/jcmt_dr21_12co32_-10_20_repro.fits"\n'
-    '}'
-)
-_MAP_FIT_ERRORS_EXAMPLE = (
-    '{\n'
-    '  "H13CO+(1-0)": 0.059,\n'
-    '  "HCO+(1-0)": 0.050,\n'
-    '  "CO(3-2)": 0.348\n'
-    '}'
-)
 
 
 # --- Server-side data store ---------------------------------------------------
@@ -505,6 +492,7 @@ _probe_progress = {
 }
 _atten_results = {}   # last attenuation-impact run (pixel table, settings, workflow)
 _atten_progress = dict(_probe_progress)   # same job protocol, guarded by _probe_job_lock
+_fit_progress = dict(_probe_progress)     # Map fit progress bar, guarded by _probe_job_lock
 _model_config_summary = None  # scan of Models/**/config_files/*.json
 _field_map = {}       # field_key -> (hdf5_path, column_index)
 _profile_cache = {}   # filepath -> dict of profile arrays
@@ -2135,31 +2123,56 @@ def _simline_line_key_options(idef):
     return [{'label': k, 'value': k} for k in keys]
 
 
-def run_map_fit_job(maps_json, errors_json, output_dir, idef,
+def run_map_fit_job(fit_lines, fit_maps, fit_errors, nh_map, output_dir, idef,
                     target_nz, target_ny, target_nx, method,
                     chi2_i, chi2_j, create_ratios, create_model_ratios,
-                    chi2_analysis, uncertainty_maps, atten_refit=False):
-    """Build 3-D intensity cubes and run KoSens3D map fit."""
+                    chi2_analysis, uncertainty_maps, atten_refit=False,
+                    fit_method='chi2'):
+    """Build 3-D intensity cubes and run KoSens3D map fit.
+
+    Progress goes to ``_fit_progress`` (Map fit progress bar): model cubes, then the
+    pixel fit, and the same again for the attenuated refit.
+
+    ``fit_method``: ``'chi2'`` (minimum cell) or ``'bayes'`` (grid posterior,
+    docs/map_fit_method.md); Bayesian FITS get a ``_bayes`` prefix so both coexist.
+
+    ``fit_lines`` / ``fit_maps`` / ``fit_errors`` are the Map-fit rows. With an
+    ``nh_map`` the observed maps are divided by N_H and every model intensity by
+    its own clump N_H (KoSens ``column_density_map`` + ``correction_col_dens``).
+    """
     global _fit_results
     if not _grid:
         raise RuntimeError('Load a main grid directory on the Load tab first.')
     if not _simline:
         raise RuntimeError('Load line intensities on the Load tab first.')
 
-    maps = gf.parse_json_dict(maps_json)
+    maps, errors, nh = gf.collect_fit_inputs(fit_lines, fit_maps, fit_errors, nh_map)
     if not maps:
-        raise ValueError('Provide at least one observed FITS map (JSON object).')
-    for line, path in maps.items():
-        path = os.path.expanduser(str(path).strip())
-        if not os.path.isfile(path):
-            raise FileNotFoundError(f'Observed map not found for {line!r}: {path}')
-        maps[line] = path
-
-    errors = gf.parse_json_dict(errors_json)
+        raise ValueError('Add at least one line with its observed FITS map.')
     idef = idef or SIMLINE_DEFAULT_IDEF
-    line_names = [k for k in maps if '/' not in k]
+    line_names = [k for k in maps if not gf.is_ratio_name(k)]
     if not line_names:
-        raise ValueError('Need at least one individual line (not a ratio) in maps JSON.')
+        raise ValueError('Need at least one individual line (not a ratio).')
+
+    column_nh = None
+    if nh is not None:
+        if not _grid_has_hdf5():
+            raise ValueError('The N_H correction reads each model\'s cd_h, cd_h2, cd_hp from the '
+                             'model HDF5 files: load the pdrgrid_hdf5 directory as the main '
+                             'grid on the Load tab (line intensities alone carry no columns).')
+        missing = [k for k in ('cd_h', 'cd_h2') if k not in _field_map]
+        if missing:
+            raise ValueError(f'Main-grid HDF5 has no {", ".join(missing)} in '
+                             '"Integrated quantities/Column densities".')
+        # N_H counts all H nuclei, so it depends only on the density structure and is
+        # the same in the attenuated overlay grid: the main-grid value serves both fits.
+        nh_cache = {}
+
+        def column_nh(tokens):
+            path = _grid['files'].get(tuple(tokens))
+            if path not in nh_cache:
+                nh_cache[path] = clump_column_nh(path) if path else np.nan
+            return nh_cache[path]
 
     ref_path = maps[line_names[0]]
     fits_header = gf.read_fits_header(ref_path)
@@ -2169,6 +2182,14 @@ def run_map_fit_job(maps_json, errors_json, output_dir, idef,
         _parse_interp_resolution(target_ny, gf.DEFAULT_TARGET_SHAPE_3D[1]),
         _parse_interp_resolution(target_nx, gf.DEFAULT_TARGET_SHAPE_3D[2]),
     )
+    two_fits = bool(atten_refit and _simline_overlay)
+    # Share of the bar per stage: model cubes 30 %, pixel fit 70 % of each fit.
+    span = 0.475 if two_fits else 0.95
+
+    def _stage(lo, hi, label):
+        return lambda f, m: _probe_report(lo + (hi - lo) * f, f'{label}{m}',
+                                          state=_fit_progress)
+
     grids_3d = gf.build_grids_3d_dict(
         _grid['axis_tokens'],
         _grid_decode_param,
@@ -2179,6 +2200,8 @@ def run_map_fit_job(maps_json, errors_json, output_dir, idef,
         line_names=line_names,
         target_shape=shape,
         method=method or DEFAULT_INTERP_METHOD,
+        column_nh=column_nh,
+        progress=_stage(0.0, 0.3 * span, ''),
     )
 
     out_dir = os.path.expanduser((output_dir or '').strip()) or os.path.join(
@@ -2204,21 +2227,29 @@ def run_map_fit_job(maps_json, errors_json, output_dir, idef,
         create_chi2_analysis=bool(chi2_analysis and 'chi2' in chi2_analysis),
         create_uncertainty_maps=bool(uncertainty_maps and 'unc' in uncertainty_maps),
         axis_config=axis_cfg,
+        column_density_map=nh,
+        output_prefix='fitted_bayes' if fit_method == 'bayes' else 'fitted',
+        fit_method=fit_method,
+        progress=_stage(0.3 * span, span, ''),
     )
     if atten_refit and _simline_overlay:
         # KoSens ``fit_fits_maps_to_grids_3d(grid_dicts_3d_atten=…)``: refit with the
-        # attenuated grids; ε_att = log10(z_atten / z_const) per pixel.
+        # attenuated grids; Δ = log10(z_atten / z_const) per pixel.
         grids_att = gf.build_grids_3d_dict(
             _grid['axis_tokens'], _grid_decode_param, _grid_param_logscale,
             lambda tokens, sp, idf, ti: get_smli_intensity(tokens, sp, idf, ti, overlay=True),
             _simline, idef, line_names=line_names, target_shape=shape,
-            method=method or DEFAULT_INTERP_METHOD)
+            method=method or DEFAULT_INTERP_METHOD, column_nh=column_nh,
+            progress=_stage(span, 1.3 * span, 'Attenuated grid: '))
         att = gf.run_map_fit(
             observed_fits_files=maps, obs_errors=errors, grid_dicts_3d=grids_att,
             output_dir=out_dir, target_units=gf.target_units_for_idef(idef),
             create_ratios=bool(create_ratios and 'ratios' in create_ratios),
             create_model_ratios=bool(create_model_ratios and 'model_ratios' in create_model_ratios),
-            create_chi2_analysis=False, axis_config=axis_cfg, output_prefix='fitted_atten')
+            create_chi2_analysis=False, axis_config=axis_cfg,
+            output_prefix='fitted_atten_bayes' if fit_method == 'bayes' else 'fitted_atten',
+            column_density_map=nh, fit_method=fit_method,
+            progress=_stage(1.3 * span, 2 * span, 'Attenuated grid: '))
         shift = gf.attenuation_shift_map(_fit_results['z_param_map'], att['z_param_map'])
         _fit_results['atten_fit'] = att
         _fit_results['atten_shift_map'] = shift
@@ -2228,6 +2259,7 @@ def run_map_fit_job(maps_json, errors_json, output_dir, idef,
     _fit_results['output_dir'] = out_dir
     _fit_results['grid_shape'] = shape
     _fit_results['lines_fitted'] = line_names
+    _fit_results['column_density_corrected'] = nh is not None
     _fit_results['fits_header'] = fits_header
     _fit_results['reference_fits_path'] = ref_path
     _fit_results['fit_axes_label'] = (
@@ -9791,6 +9823,14 @@ _PATH_BROWSE = (
         'mode': 'file',
     },
     {
+        'button': 'btn-browse-fit-nh',
+        'input': 'fit-nh-map',
+        'title': 'Select the N_H column-density FITS map',
+        'filetypes': _FITS_FILETYPES,
+        'keep': 'file',
+        'mode': 'file',
+    },
+    {
         'button': 'btn-browse-fit-output',
         'input': 'fit-output-dir',
         'title': 'Select the map-fit output folder',
@@ -9867,8 +9907,11 @@ def _run_tracked(cmd, env=None):
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
-def _run_dialog(cmd, env=None):
-    """Run a chooser. ``None`` = backend missing/crashed; ``''`` = cancelled."""
+def _run_dialog(cmd, env=None, multiple=False):
+    """Run a chooser. ``None`` = backend missing/crashed; ``''`` = cancelled.
+
+    ``multiple`` keeps every output line (one path per line) instead of the first.
+    """
     # Choosers are system binaries: a conda/venv LD_LIBRARY_PATH makes them
     # load the env's libs (e.g. libffi) and crash (issue #1).
     env = dict(os.environ if env is None else env)
@@ -9886,6 +9929,8 @@ def _run_dialog(cmd, env=None):
               file=sys.stderr)
         return None
     text = (proc.stdout or '').strip()
+    if multiple:
+        return text
     return text.splitlines()[0].strip() if text else ''
 
 
@@ -9913,17 +9958,19 @@ def _zenity_filters(filetypes):
     return args
 
 
-def _pick_zenity_file(title, start_dir, filetypes):
+def _pick_zenity_file(title, start_dir, filetypes, multiple=False):
     exe = shutil.which('zenity')
     if not exe:
         return None
     cmd = [exe, '--file-selection', '--title', title,
            '--filename', os.path.join(start_dir, '')]
+    if multiple:
+        cmd.extend(['--multiple', '--separator', '\n'])
     cmd.extend(_zenity_filters(filetypes))
-    return _run_dialog(cmd)
+    return _run_dialog(cmd, multiple=multiple)
 
 
-def _pick_kdialog_file(title, start_dir, filetypes):
+def _pick_kdialog_file(title, start_dir, filetypes, multiple=False):
     exe = shutil.which('kdialog')
     if not exe:
         return None
@@ -9931,11 +9978,13 @@ def _pick_kdialog_file(title, start_dir, filetypes):
         filt = '|'.join(f'{pat}|{name}' for name, pat in filetypes)
     else:
         filt = '*'
+    extra = ['--multiple', '--separate-output'] if multiple else []
     return _run_dialog(
-        [exe, '--title', title, '--getopenfilename', start_dir, filt])
+        [exe, '--title', title, '--getopenfilename', start_dir, filt, *extra],
+        multiple=multiple)
 
 
-def _pick_osascript_file(title, start_dir, filetypes):
+def _pick_osascript_file(title, start_dir, filetypes, multiple=False):
     if sys.platform != 'darwin':
         return None
     if not shutil.which('osascript'):
@@ -9944,20 +9993,26 @@ def _pick_osascript_file(title, start_dir, filetypes):
     def q(s):
         return (s or '').replace('\\', '\\\\').replace('"', '\\"')
 
+    multi = ' with multiple selections allowed' if multiple else ''
     script = (
         f'try\n'
-        f'  set theFile to choose file with prompt "{q(title)}" '
-        f'default location POSIX file "{q(start_dir)}"\n'
-        f'  return POSIX path of theFile\n'
+        f'  set theFiles to choose file with prompt "{q(title)}" '
+        f'default location POSIX file "{q(start_dir)}"{multi}\n'
+        f'  if class of theFiles is not list then set theFiles to {{theFiles}}\n'
+        f'  set out to ""\n'
+        f'  repeat with f in theFiles\n'
+        f'    set out to out & POSIX path of f & linefeed\n'
+        f'  end repeat\n'
+        f'  return out\n'
         f'on error\n'
         f'  return ""\n'
         f'end try'
     )
-    result = _run_dialog(['osascript', '-e', script])
+    result = _run_dialog(['osascript', '-e', script], multiple=multiple)
     return result if result is not None else None
 
 
-def _pick_windows_file(title, start_dir, filetypes):
+def _pick_windows_file(title, start_dir, filetypes, multiple=False):
     if sys.platform != 'win32':
         return None
     parts = []
@@ -9976,13 +10031,15 @@ def _pick_windows_file(title, start_dir, filetypes):
         '$dlg.Filter = $env:PRISMA_DLG_FILTER\n'
         '$dlg.RestoreDirectory = $true\n'
         '$dlg.CheckFileExists = $true\n'
+        f'$dlg.Multiselect = ${str(bool(multiple)).lower()}\n'
         '[void][System.Windows.Forms.Application]::EnableVisualStyles()\n'
         'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {\n'
-        '    [Console]::Out.Write($dlg.FileName)\n'
+        '    [Console]::Out.Write(($dlg.FileNames -join "`n"))\n'
         '}\n'
     )
     return _run_dialog(
-        ['powershell', '-NoProfile', '-STA', '-Command', ps], env=env)
+        ['powershell', '-NoProfile', '-STA', '-Command', ps], env=env,
+        multiple=multiple)
 
 
 def _pick_tkinter(kind, title, start_dir, filetypes):
@@ -10011,6 +10068,10 @@ def _pick_tkinter(kind, title, start_dir, filetypes):
         '    path = filedialog.askopenfilename(\n'
         '        title=title, initialdir=start or None,\n'
         '        filetypes=ft or [("All files", "*.*")])\n'
+        'elif kind == "files":\n'
+        '    path = "\\n".join(filedialog.askopenfilenames(\n'
+        '        title=title, initialdir=start or None,\n'
+        '        filetypes=ft or [("All files", "*.*")]))\n'
         'else:\n'
         '    path = filedialog.askdirectory(title=title, initialdir=start or None)\n'
         'try:\n'
@@ -10033,24 +10094,29 @@ def _pick_tkinter(kind, title, start_dir, filetypes):
     return (proc.stdout or '').strip()
 
 
-def _native_pick_file(title, start_dir, filetypes):
-    """Open a native Open-file window. Returns a path or ``''`` if cancelled."""
+def _native_pick_file(title, start_dir, filetypes, multiple=False):
+    """Open a native Open-file window. Returns a path or ``''`` if cancelled.
+
+    With ``multiple`` the window allows several files and the result is one
+    path per line (``''`` if cancelled).
+    """
     start_dir = _dialog_start_dir(start_dir)
+    tk_kind = 'files' if multiple else 'file'
     with _DIALOG_LOCK:
         if sys.platform == 'darwin':
             return _first_dialog(
-                lambda: _pick_osascript_file(title, start_dir, filetypes),
-                lambda: _pick_tkinter('file', title, start_dir, filetypes),
+                lambda: _pick_osascript_file(title, start_dir, filetypes, multiple),
+                lambda: _pick_tkinter(tk_kind, title, start_dir, filetypes),
             )
         if sys.platform == 'win32':
             return _first_dialog(
-                lambda: _pick_windows_file(title, start_dir, filetypes),
-                lambda: _pick_tkinter('file', title, start_dir, filetypes),
+                lambda: _pick_windows_file(title, start_dir, filetypes, multiple),
+                lambda: _pick_tkinter(tk_kind, title, start_dir, filetypes),
             )
         return _first_dialog(
-            lambda: _pick_zenity_file(title, start_dir, filetypes),
-            lambda: _pick_kdialog_file(title, start_dir, filetypes),
-            lambda: _pick_tkinter('file', title, start_dir, filetypes),
+            lambda: _pick_zenity_file(title, start_dir, filetypes, multiple),
+            lambda: _pick_kdialog_file(title, start_dir, filetypes, multiple),
+            lambda: _pick_tkinter(tk_kind, title, start_dir, filetypes),
         )
 
 
@@ -10161,6 +10227,31 @@ def _path_browse_row(input_id, browse_id, *, value='', placeholder='',
     ], className='path-browse-row')
 
 
+def _fit_line_row(index, map_path=''):
+    """One Map-fit input row: line name, observed FITS map, error (number or FITS)."""
+    def _path(kind, placeholder, title, value=''):
+        return html.Div([
+            dcc.Input(id={'type': f'fit-{kind}', 'index': index}, type='text', value=value,
+                      placeholder=placeholder, className='kosma-input',
+                      style={'width': '100%', 'fontSize': '13px'}),
+            _browse_btn({'type': f'fit-{kind}-browse', 'index': index}, title=title),
+        ], className='path-browse-row')
+
+    return html.Div([
+        # In-page dropdown, not a <datalist>: Qt WebEngine's native datalist popup
+        # does not scroll. Typing filters; a typed ``A/B`` is offered as a ratio map.
+        dcc.Dropdown(id={'type': 'fit-line', 'index': index}, options=[], value=None,
+                     searchable=True, clearable=True, placeholder='Line, e.g. CO(3-2)',
+                     style={'fontSize': '13px'}),
+        _path('map', 'Browse or paste /path/to/map.fits',
+              'Open a file window and pick the observed 2-D FITS map', map_path),
+        _path('err', 'e.g. 0.05 or /path/to/error.fits',
+              'Open a file window and pick the error FITS map'),
+        html.Button('Remove', id={'type': 'fit-row-del', 'index': index}, n_clicks=0,
+                    className='btn btn-ghost', title='Remove this line'),
+    ], id={'type': 'fit-row', 'index': index}, className='fit-line-row')
+
+
 def _load_card(title, subtitle, body, *, accent='blue'):
     """Neutral load-page card; the accent colours the dot before its title."""
     accent_cls = {
@@ -10255,11 +10346,12 @@ def _doc_section(fname, heading=None):
     return f'*Section “{heading}” not found in docs/{fname}.*'
 
 
-def _doc_details(summary, fname, heading=None, open_=False):
-    """Collapsible “how to read” panel rendering one docs/ section."""
+def _doc_details(summary, fname, heading=None, open_=False, mathjax=False):
+    """Collapsible “how to read” panel for one docs/ section ($…$ maths with mathjax)."""
     return html.Details([
         html.Summary(summary),
-        html.Div(dcc.Markdown(_doc_section(fname, heading)), className='kosma-details-body'),
+        html.Div(dcc.Markdown(_doc_section(fname, heading), mathjax=mathjax),
+                 className='kosma-details-body'),
     ], className='kosma-details', open=open_)
 
 
@@ -10659,8 +10751,12 @@ def _atten_impact_page():
             _ai_graph('ai-fig-scope'),
             _ai_table_slot('ai-tbl-scope'),
             html.H4('3-D · observer error table'),
-            html.P('Fitting with constant-ζ models at an FUV field off by δ = log χ_adopt − '
-                   'log χ_true gives log(ζ_fit/ζ_true) = −ε_att − r·δ. Per box: Δ (grid-'
+            html.P('An FUV field off by δ = log(χ₀_adopt/χ₀_true) gives '
+                   'log(ζ_fit/ζ_true) ≃ −(S_χ/S_ζ)·δ; ignoring attenuation adds '
+                   'Δ = log(ζ_match/ζ_const). Corrected rate: log ζ_corr = log ζ_fit + '
+                   'median(Δ) ± σ_stat (stat) +σ_sys,+/−σ_sys,− (sys), with σ_stat² = '
+                   'σ_fit² + (median(r)² + σ_r²)·σ_δ² and σ_sys,± the 84th/16th-percentile '
+                   'offsets of Δ in the box. Per box: Δ (grid-'
                    'matched shift, unmatched = 0), its linear form Δ_lin = −R/S_ζ, '
                    'lin_ratio = Δ/Δ_lin (≈ 1 where the linear formula holds), S_ζ, S_χ, '
                    'r = S_χ/S_ζ and D = |S_ζ|/(|S_ζ|+|S_χ|); medians with 16–84 % ranges in the '
@@ -11636,6 +11732,20 @@ def _slice_panel(slot_id):
                   config=_SLICE_GRAPH_CFG,
                   style=_SLICE_GRAPH_STYLE),
     ], id=f'slice-panel-{slot_id}', style=_SLICE_PANEL_ROW)
+
+
+def _ice_slice_block(slot_id):
+    """Ices sub-tab: one slice plane with its own third-axis slider."""
+    return html.Div([
+        html.Div([
+            html.Label(id=f'ice-slice-fixed-label-{slot_id}',
+                       style={**_CTRL_LABEL, 'fontSize': '12px'}),
+            dcc.Slider(id=f'ice-slice-slider-{slot_id}', min=0, max=1, step=1, value=0,
+                       marks={}, tooltip={'placement': 'top', 'always_visible': False}),
+            html.Div(id=f'ice-slice-label-{slot_id}'),
+        ], style={'padding': '0 4px 8px', 'maxWidth': '760px'}),
+        dcc.Loading(type='circle', children=html.Div(id=f'grid-ice-row-{slot_id}')),
+    ], id=f'ice-slice-block-{slot_id}', style={'display': 'none'})
 
 
 def _int_slice_panel(slot_id):
@@ -12738,6 +12848,20 @@ app.layout = html.Div(
                             html.Div(id='apdf-rows'),
                         ]),
                     ]),
+                    dcc.Tab(label='Ices', value='grid-ices',
+                            style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
+                            children=[
+                        html.P('Ice composition for grids with grain-surface (J-prefixed) '
+                               'species. Each ice gets its share of the total ice, '
+                               'f = X_i / Σ X_ice, from clump-integrated abundances '
+                               '(number fraction). Left: the ice that dominates each '
+                               'model of the slice (hover for the top three). Right: '
+                               'the mean share of every ice over the slice, largest '
+                               'first. Each plane has its own slice slider.',
+                               style=_PAGE_INTRO),
+                        html.Div(id='grid-ice-hint', className='kosma-muted'),
+                        *[_ice_slice_block(p['id']) for p in SLICE_PLANES],
+                    ]),
                     dcc.Tab(label='3D fronts', value='grid-3d',
                             style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
                             children=_grid_3d_layout()),
@@ -13481,6 +13605,8 @@ app.layout = html.Div(
                        '(density × FUV × ζ when all three vary; otherwise the first three '
                        'varying axes, e.g. density × mass × FUV for 4-token grids).',
                        style=_PAGE_INTRO),
+                _doc_details('How the fit works: χ² minimum vs Bayesian grid posterior',
+                             'map_fit_method.md', mathjax=True),
                 html.Div([
                     html.Div([
                         html.Label('Intensity units', style=_CTRL_LABEL),
@@ -13531,22 +13657,37 @@ app.layout = html.Div(
                        'padding': '10px 14px'}),
                 html.Div([
                     html.Div([
-                        html.Label('Observed FITS maps (JSON: line \u2192 path)', style=_CTRL_LABEL),
-                        dcc.Textarea(
-                            id='fit-maps-json', value='', placeholder=_MAP_FIT_MAPS_EXAMPLE,
-                            style={'width': '100%', 'height': '120px', 'fontFamily': 'monospace',
-                                   'fontSize': '12px', 'padding': '8px',
-                                   'border': '1px solid var(--border)', 'borderRadius': '6px'}),
-                    ], style={'flex': '1', 'minWidth': '280px', 'marginRight': '14px'}),
+                        html.Label('Line', style=_CTRL_LABEL),
+                        html.Label('Observed map (FITS)', style=_CTRL_LABEL),
+                        html.Label('Error: number or FITS (blank = 20 %)', style=_CTRL_LABEL),
+                        html.Span(),
+                    ], className='fit-line-row fit-line-head'),
+                    html.Div(id='fit-line-rows', children=[_fit_line_row(0)]),
+                    dcc.Store(id='fit-line-keys', data=[]),
                     html.Div([
-                        html.Label('Map errors (JSON: line \u2192 scalar or FITS path)', style=_CTRL_LABEL),
-                        dcc.Textarea(
-                            id='fit-errors-json', value='', placeholder=_MAP_FIT_ERRORS_EXAMPLE,
-                            style={'width': '100%', 'height': '120px', 'fontFamily': 'monospace',
-                                   'fontSize': '12px', 'padding': '8px',
-                                   'border': '1px solid var(--border)', 'borderRadius': '6px'}),
-                    ], style={'flex': '1', 'minWidth': '240px'}),
-                ], style={'display': 'flex', 'padding': '0 18px 12px'}),
+                        html.Button('Add line', id='btn-fit-add-line', n_clicks=0,
+                                    className='btn btn-ghost'),
+                        html.Button('Add maps\u2026', id='btn-fit-add-maps', n_clicks=0,
+                                    className='btn btn-ghost',
+                                    title='Pick several observed FITS maps at once; '
+                                          'each file becomes its own line row'),
+                    ], style={'display': 'flex', 'gap': '6px', 'marginTop': '2px'}),
+                    html.Div([
+                        html.Label('Column density N_H map (optional, cm\u207b\u00b2): '
+                                   'FITS or a number', style=_CTRL_LABEL),
+                        _path_browse_row(
+                            'fit-nh-map', 'btn-browse-fit-nh',
+                            placeholder='Blank = no correction (fit line ratios); '
+                                        'N_H = N(H) + 2 N(H\u2082), not N(H\u2082)',
+                            browse_title='Open a file window and pick the N_H column-density map',
+                        ),
+                        html.Div('Divides every observed line map and error by N_H and every '
+                                 'model intensity by its own clump N_H, as in KoSens. Ratios '
+                                 'are unaffected.',
+                                 style={'fontSize': '12px', 'color': 'var(--text-muted)',
+                                        'marginTop': '4px'}),
+                    ], style={'marginTop': '12px', 'maxWidth': '760px'}),
+                ], className='kosma-panel', style={'padding': '10px 14px'}),
                 html.Div([
                     html.Div([
                         html.Label('χ² analysis pixel (row, col)', style=_CTRL_LABEL),
@@ -13563,6 +13704,18 @@ app.layout = html.Div(
                         ]),
                     ], style={'flex': '1', 'minWidth': '160px', 'marginRight': '12px'}),
                     html.Div([
+                        html.Label('Fit method', style=_CTRL_LABEL),
+                        _choice(id='fit-mode', options=[
+                            {'label': 'χ² minimum (best grid cell)', 'value': 'chi2'},
+                            {'label': 'Bayesian grid posterior (median, 16–84 %)',
+                             'value': 'bayes'},
+                        ], value='chi2', style={'fontSize': '13px'}),
+                    ], style={'flex': '1.4', 'minWidth': '220px', 'marginRight': '12px'},
+                        title='χ² minimum: lowest-χ² grid cell. Bayesian: posterior '
+                              'exp(−χ²/2) × log-uniform prior on the grid; reports the '
+                              'median, σ maps and edge probability. Same errors in both. '
+                              'See “How the fit works” above.'),
+                    html.Div([
                         html.Label('Fit options', style=_CTRL_LABEL),
                         _choice(multi=True, 
                             id='fit-options',
@@ -13571,7 +13724,8 @@ app.layout = html.Div(
                                 {'label': ' create model ratios', 'value': 'model_ratios'},
                                 {'label': ' χ² analysis at pixel', 'value': 'chi2'},
                                 {'label': ' uncertainty maps (slow)', 'value': 'unc'},
-                                {'label': ' ε_att: refit with the attenuated overlay grid',
+                                {'label': ' Δ (attenuation shift): refit with the '
+                                          'attenuated overlay grid',
                                  'value': 'atten'},
                             ],
                             value=['ratios', 'model_ratios', 'chi2', 'atten'],
@@ -13585,6 +13739,17 @@ app.layout = html.Div(
                 ], className='kosma-panel',
                 style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
                        'padding': '10px 14px'}),
+                html.Div(id='fit-progress-wrap', className='probe-progress',
+                         style={'display': 'none'}, children=[
+                    html.Div(className='probe-progress-track', children=[
+                        html.Div(id='fit-progress-fill', className='probe-progress-fill',
+                                 style={'width': '0%'}),
+                    ]),
+                    html.Div(id='fit-progress-label',
+                             className='kosma-muted probe-progress-label'),
+                ]),
+                dcc.Interval(id='fit-progress-interval', interval=400, disabled=True,
+                             n_intervals=0),
                 _advanced_details('Map annotations (circles, scale bar)', html.Div([
                     html.Div([
                         html.Label('Distance (pc)', style=_CTRL_LABEL),
@@ -13617,32 +13782,45 @@ app.layout = html.Div(
                 html.Div(id='fit-status', style={'padding': '0 18px 12px'}),
                 dcc.Store(id='fit-state', data=0),
                 dcc.Loading(type='circle', children=[
+                    # Derived maps three per row: constant-CR fit, attenuated-CR fit,
+                    # then χ² / dominant line / Δ. The narrow-column height
+                    # comes from grid_fit._map_height.
                     html.Div([
                         dcc.Graph(id='plot-fit-x', figure=placeholder_fig('Run a fit'),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
                         dcc.Graph(id='plot-fit-y', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
                         dcc.Graph(id='plot-fit-z', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
+                        # Same parameters fitted with the attenuated-CR grids (row 2),
+                        # on the constant-CR colour range; Δ below is log10(ζ_att/ζ).
+                        dcc.Graph(id='plot-fit-atten-x', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-atten-y', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-atten-z', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
                         dcc.Graph(id='plot-fit-chi2', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
                         dcc.Graph(id='plot-fit-dominant', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
                         dcc.Graph(id='plot-fit-delta-att', figure=placeholder_fig(
                                       'Load an attenuated line-intensity overlay and run a fit '
-                                      'for the ε_att map'),
+                                      'for the Δ map'),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
+                    ], className='fit-fig-grid'),
+                    html.H4('Uncertainties', style={'padding': '0 18px', 'margin': '8px 0 4px',
+                                                    'fontSize': '15px', 'color': 'var(--text)'}),
+                    html.Div([
+                        dcc.Graph(id='plot-fit-sigma-x', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-sigma-y', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-sigma-z', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-edge', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                    ], className='fit-fig-grid'),
                     html.H4('Fitted parameter distributions', style={'padding': '0 18px',
                                                                     'margin': '8px 0 4px',
                                                                     'fontSize': '15px', 'color': 'var(--text)'}),
@@ -13656,24 +13834,26 @@ app.layout = html.Div(
                              'to refresh the detailed χ² plots.',
                            style={'padding': '0 18px', 'margin': '0 0 8px', 'fontSize': '12px',
                                   'color': 'var(--text-muted)'}),
+                    # Single χ² plots three per row; the multi-panel corner and contour
+                    # figures keep a full row so their panels stay readable.
                     html.Div([
                         dcc.Graph(id='plot-fit-chi2-pixel', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
+                        dcc.Graph(id='plot-fit-chi2-z', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                        dcc.Graph(id='plot-fit-chi2-bars', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                    ], className='fit-fig-grid'),
                     html.Div([
                         dcc.Graph(id='plot-fit-chi2-corner', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
                     ], style={'padding': '0 18px', 'marginBottom': '12px'}),
                     html.Div([
-                        dcc.Graph(id='plot-fit-chi2-z', figure=placeholder_fig(),
-                                  config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
-                        dcc.Graph(id='plot-fit-chi2-bars', figure=placeholder_fig(),
-                                  config=_GRAPH_CFG, style={'width': '100%'}),
-                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
-                    html.Div([
                         dcc.Graph(id='plot-fit-species-contours', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG, style={'width': '100%'}),
+                    ], style={'padding': '0 18px', 'marginBottom': '12px'}),
+                    html.Div([
+                        dcc.Graph(id='plot-fit-posterior', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'width': '100%'}),
                     ], style={'padding': '0 18px'}),
                 ]),
@@ -14178,6 +14358,82 @@ def _grid_contour_extra_figures(idents, zscale, shift_dir, shift_rtol,
                 show_lines=False,
             )
     return figs
+
+
+def fig_ice_composition(plane, slice_idx, theme):
+    """Ice composition of one slice plane: dominant-ice map + slice-mean shares.
+
+    Uses native grid points (no interpolation: the dominant species is
+    categorical). Fractions f_i = X_i / Σ_J X_J from ``ice_composition``.
+    """
+    if not plane.get('active'):
+        return None
+    ices = ic.ice_species(_grid.get('species', []))
+    token = _slice_token_from_index(plane, slice_idx)
+    grids = build_slice_grids_for_quantities(plane, token, [f'species:{s}' for s in ices])
+    if not grids or any(g is None for g in grids.values()):
+        return None
+    xp, yp, _z, xdef, ydef = next(iter(grids.values()))
+    names, frac, _total = ic.ice_fractions({s: grids[f'species:{s}'][2] for s in ices})
+    mean = ic.slice_mean_fractions(frac)
+    if not np.any(np.isfinite(mean)):
+        return None
+    t = _theme_colors(theme)
+    order = np.argsort(-np.nan_to_num(mean, nan=-1.0))
+    dom = ic.dominant_ice(frac)
+    dom_set = [i for i in order if np.any(dom == i)]
+    color = {i: _DISTINCT_PALETTE[k % len(_DISTINCT_PALETTE)] for k, i in enumerate(dom_set)}
+    sdef = _param_def(plane['slice'])
+    unit = f' {sdef["unit"]}' if sdef['unit'] else ''
+    where = f'{_plane_title_plain(plane["x"], plane["y"])} · {sdef["name"]} = ' \
+            f'{_param_token_disp(sdef, token)}{unit}'
+
+    # Dominant-ice map: z = position in dom_set, discrete colour per species.
+    pos = {i: k for k, i in enumerate(dom_set)}
+    zc = np.vectorize(lambda i: pos.get(i, np.nan), otypes=[float])(dom)
+    top3 = np.argsort(-np.nan_to_num(frac, nan=-1.0), axis=0)[:3]
+    hover = np.empty(dom.shape, dtype=object)
+    for iy, ix in np.ndindex(dom.shape):
+        hover[iy, ix] = '<br>'.join(
+            f'{names[j]}: {100 * frac[j, iy, ix]:.3g}%' for j in top3[:, iy, ix]
+        ) if dom[iy, ix] >= 0 else 'no model'
+    n_c = max(len(dom_set), 1)
+    cscale = []
+    for k, i in enumerate(dom_set):
+        cscale += [[k / n_c, color[i]], [(k + 1) / n_c, color[i]]]
+    fmap = go.Figure(go.Heatmap(
+        x=_axis_plot_coords(xp, xdef), y=_axis_plot_coords(yp, ydef), z=zc,
+        zmin=-0.5, zmax=n_c - 0.5, colorscale=cscale or [[0, t['grid']], [1, t['grid']]],
+        showscale=False, text=np.vectorize(
+            lambda i: names[i] if i >= 0 else '', otypes=[object])(dom),
+        texttemplate='%{text}', textfont=dict(size=10, color='white'),
+        customdata=hover, hovertemplate='%{customdata}<extra></extra>', xgap=1, ygap=1,
+    ))
+    fmap.update_layout(**_base_layout(theme))
+    fmap.update_layout(height=420, margin=dict(l=70, r=20, t=70, b=54))
+    fmap.update_xaxes(**_axis_style(theme), title_text=_axis_label_contour(xdef),
+                      title_font=ps.axis_title_font(t['font']))
+    fmap.update_yaxes(**_axis_style(theme), title_text=_axis_label_contour(ydef),
+                      title_font=ps.axis_title_font(t['font']))
+    _apply_title_box(fmap, f'Dominant ice · {where}', theme)
+
+    # Slice-mean share of every ice species, largest on top (log x keeps traces visible).
+    keep = [i for i in order if np.isfinite(mean[i]) and mean[i] > 0]
+    fbar = go.Figure(go.Bar(
+        y=[names[i] for i in keep], x=[mean[i] for i in keep], orientation='h',
+        marker_color=[color.get(i, t['axis_line']) for i in keep],
+        text=[f'{100 * mean[i]:.3g}%' for i in keep], textposition='outside',
+        cliponaxis=False, hovertemplate='%{y}: %{x:.3e}<extra></extra>',
+    ))
+    fbar.update_layout(**_base_layout(theme))
+    fbar.update_layout(height=max(420, 17 * len(keep) + 130),
+                       margin=dict(l=90, r=60, t=70, b=54))
+    fbar.update_xaxes(**_axis_style(theme), type='log',
+                      title_text='mean f = X<sub>i</sub> / Σ X<sub>ice</sub>',
+                      title_font=ps.axis_title_font(t['font']))
+    fbar.update_yaxes(**_axis_style(theme), autorange='reversed', dtick=1)
+    _apply_title_box(fbar, f'Ice share (slice mean) · {where}', theme)
+    return fmap, fbar
 
 
 def _int_contour_extra_figures(idents, idef, zscale, shift_dir, shift_rtol,
@@ -15211,6 +15467,75 @@ def build_grid_contour_extra_rows(abund, cdens, _overlay_state, _loaded, _simlin
             ),
         ]))
     return rows
+
+
+def _has_ice_grid():
+    return bool(_grid and _grid.get('has_hdf5')
+                and ic.ice_species(_grid.get('species', [])))
+
+
+@app.callback(
+    Output('grid-ice-hint', 'children'),
+    *[Output(f'ice-slice-block-{p["id"]}', 'style') for p in SLICE_PLANES],
+    Input('grid-loaded', 'data'),
+)
+def ice_tab_visibility(_loaded):
+    """Show one Ices block per active slice plane (grids with J species only)."""
+    if not (_grid and _grid.get('has_hdf5')):
+        hint = 'Load a grid directory.'
+    elif not _has_ice_grid():
+        hint = 'This grid has no ice (J-prefixed) species.'
+    else:
+        hint = ''
+    styles = [{'marginBottom': '16px'} if not hint and _plane_by_slot(p['id']).get('active')
+              else {'display': 'none'} for p in SLICE_PLANES]
+    return [hint, *styles]
+
+
+def _register_ice_plane_callbacks(pid):
+    """Per plane: copy the Maps slider range on load, then draw on slider moves."""
+    @app.callback(
+        Output(f'ice-slice-slider-{pid}', 'max'),
+        Output(f'ice-slice-slider-{pid}', 'marks'),
+        Output(f'ice-slice-slider-{pid}', 'value'),
+        Input(f'slice-slider-{pid}', 'max'),
+        Input(f'slice-slider-{pid}', 'marks'),
+        State(f'slice-slider-{pid}', 'value'),
+    )
+    def _sync_ice_slider(smax, marks, value):
+        return smax, marks, value or 0
+
+    @app.callback(
+        Output(f'grid-ice-row-{pid}', 'children'),
+        Output(f'ice-slice-fixed-label-{pid}', 'children'),
+        Output(f'ice-slice-label-{pid}', 'children'),
+        Output(f'ice-slice-label-{pid}', 'style'),
+        Input(f'ice-slice-slider-{pid}', 'value'),
+        Input('grid-subtabs', 'value'),
+        Input('grid-loaded', 'data'),
+        Input('plot-theme', 'value'),
+    )
+    def _ice_plane_row(sl_idx, subtab, _loaded, plot_theme):
+        if subtab != 'grid-ices':
+            raise PreventUpdate
+        plane = _plane_by_slot(pid)
+        fixed, val, style = _slice_axis_ui(plane, sl_idx)
+        if not (_has_ice_grid() and plane.get('active')):
+            return None, fixed, val, style
+        figs = fig_ice_composition(plane, sl_idx, _parse_plot_theme(plot_theme))
+        if figs is None:
+            row = html.Div('No ice in the models of this slice.', className='kosma-muted')
+        else:
+            row = html.Div(
+                [html.Div(dcc.Graph(figure=f, config=_GRAPH_CFG),
+                          style={'flex': '1', 'minWidth': '380px'}) for f in figs],
+                style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '12px',
+                       'alignItems': 'flex-start'})
+        return row, fixed, val, style
+
+
+for _p in SLICE_PLANES:
+    _register_ice_plane_callbacks(_p['id'])
 
 
 @app.callback(
@@ -17750,21 +18075,108 @@ def update_react_net_hidden_bar(hidden):
 
 @app.callback(
     Output('fit-available-lines', 'children'),
+    Output('fit-line-keys', 'data'),
     Input('simline-state', 'data'),
     Input('fit-idef', 'value'),
 )
 def update_fit_available_lines(_simline_state, idef):
     if not _simline:
-        return 'Load line intensities on the Load tab to see available line keys.'
-    keys = gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
+        return 'Load line intensities on the Load tab to see available line keys.', []
+    keys = gf.list_fit_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
     if not keys:
-        return 'No transitions found for the selected intensity units.'
+        return 'No transitions found for the selected intensity units.', []
     preview = ', '.join(keys[:12])
     suffix = f' … (+{len(keys) - 12} more)' if len(keys) > 12 else ''
     return html.Span([
-        html.Strong(f'{len(keys)} line keys available'),
-        html.Span(f' (e.g. {preview}{suffix}). Use exact names in the maps JSON.'),
-    ])
+        html.Strong(f'{len(keys)} lines available'),
+        html.Span(f' (e.g. {preview}{suffix}). Each line is named by its transition and '
+                  'rest frequency; type in the Line field to filter, or type A/B for an '
+                  'observed ratio map.'),
+    ]), keys
+
+
+@app.callback(
+    Output({'type': 'fit-line', 'index': MATCH}, 'options'),
+    Input('fit-line-keys', 'data'),
+    Input({'type': 'fit-line', 'index': MATCH}, 'search_value'),
+    State({'type': 'fit-line', 'index': MATCH}, 'value'),
+)
+def fit_line_options(keys, search, value):
+    """Loaded line keys, plus a typed or chosen ``A/B`` ratio name."""
+    keys = list(keys or [])
+    for extra in (value, (search or '').strip()):
+        if extra and gf.is_ratio_name(extra) and extra not in keys:
+            keys.append(extra)
+    return [{'label': k, 'value': k} for k in keys]
+
+
+@app.callback(
+    Output('fit-line-rows', 'children'),
+    Input('btn-fit-add-line', 'n_clicks'),
+    Input('btn-fit-add-maps', 'n_clicks'),
+    Input({'type': 'fit-row-del', 'index': ALL}, 'n_clicks'),
+    State('fit-line-rows', 'children'),
+    State({'type': 'fit-line', 'index': ALL}, 'value'),
+    State({'type': 'fit-map', 'index': ALL}, 'value'),
+    prevent_initial_call=True,
+)
+def edit_fit_line_rows(_n_add, _n_maps, _n_del, rows, lines, maps):
+    """Add a Map-fit line row (or one row per picked map), or remove a row."""
+    trig = dash.callback_context.triggered_id
+    rows = list(rows or [])
+    nxt = max((r['props']['id']['index'] for r in rows), default=-1) + 1
+    if trig == 'btn-fit-add-line':
+        return rows + [_fit_line_row(nxt)]
+    if trig == 'btn-fit-add-maps':
+        start = next((m for m in maps if m), '')
+        picked = _native_pick_file('Select observed 2-D FITS maps (one line each)',
+                                   start, _FITS_FILETYPES, multiple=True)
+        paths = [os.path.abspath(os.path.expanduser(p.strip()))
+                 for p in (picked or '').splitlines() if p.strip()]
+        if not paths:
+            raise PreventUpdate
+        # Blank rows (no line, no map) are replaced by the picked maps.
+        kept = [r for r, ln, mp in zip(rows, lines, maps) if ln or (mp or '').strip()]
+        return kept + [_fit_line_row(nxt + i, p) for i, p in enumerate(paths)]
+    if isinstance(trig, dict) and any(t['value'] for t in dash.callback_context.triggered):
+        kept = [r for r in rows if r['props']['id']['index'] != trig['index']]
+        return kept or [_fit_line_row(nxt)]
+    raise PreventUpdate
+
+
+def _fit_row_browse(n_clicks, current, title):
+    if not n_clicks:
+        raise PreventUpdate
+    picked = _native_pick_file(title, current, _FITS_FILETYPES)
+    if not picked:
+        raise PreventUpdate
+    return os.path.abspath(os.path.expanduser(picked))
+
+
+@app.callback(
+    Output({'type': 'fit-map', 'index': MATCH}, 'value'),
+    Input({'type': 'fit-map-browse', 'index': MATCH}, 'n_clicks'),
+    State({'type': 'fit-map', 'index': MATCH}, 'value'),
+    prevent_initial_call=True,
+)
+def browse_fit_map(n_clicks, current):
+    return _fit_row_browse(n_clicks, current, 'Select the observed 2-D FITS map')
+
+
+@app.callback(
+    Output({'type': 'fit-err', 'index': MATCH}, 'value'),
+    Input({'type': 'fit-err-browse', 'index': MATCH}, 'n_clicks'),
+    State({'type': 'fit-err', 'index': MATCH}, 'value'),
+    State({'type': 'fit-map', 'index': MATCH}, 'value'),
+    prevent_initial_call=True,
+)
+def browse_fit_err(n_clicks, current, map_path):
+    try:
+        float(current)
+        current = ''  # a number is not a folder; start next to the map instead
+    except (TypeError, ValueError):
+        pass
+    return _fit_row_browse(n_clicks, current or map_path, 'Select the error FITS map')
 
 
 def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
@@ -17789,9 +18201,15 @@ def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
     Output('plot-fit-chi2-z', 'figure'),
     Output('plot-fit-chi2-bars', 'figure'),
     Output('plot-fit-species-contours', 'figure'),
+    Output('fit-progress-interval', 'disabled', allow_duplicate=True),
+    Output('fit-progress-wrap', 'style', allow_duplicate=True),
+    Output('fit-progress-fill', 'style', allow_duplicate=True),
+    Output('fit-progress-label', 'children', allow_duplicate=True),
     Input('btn-run-map-fit', 'n_clicks'),
-    State('fit-maps-json', 'value'),
-    State('fit-errors-json', 'value'),
+    State({'type': 'fit-line', 'index': ALL}, 'value'),
+    State({'type': 'fit-map', 'index': ALL}, 'value'),
+    State({'type': 'fit-err', 'index': ALL}, 'value'),
+    State('fit-nh-map', 'value'),
     State('fit-output-dir', 'value'),
     State('fit-idef', 'value'),
     State('fit-nz', 'value'),
@@ -17801,6 +18219,7 @@ def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
     State('fit-chi2-i', 'value'),
     State('fit-chi2-j', 'value'),
     State('fit-options', 'value'),
+    State('fit-mode', 'value'),
     State('plot-theme', 'value'),
     State('grid-colorscale', 'value'),
     State('fit-state', 'data'),
@@ -17810,39 +18229,65 @@ def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
     State('fit-ov-color', 'value'),
     prevent_initial_call=True,
 )
-def handle_map_fit(n_clicks, maps_json, errors_json, output_dir, idef,
-                   nz, ny, nx, method, chi2_i, chi2_j, fit_options,
+def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir, idef,
+                   nz, ny, nx, method, chi2_i, chi2_j, fit_options, fit_mode,
                    plot_theme, grid_colorscale, state, ov_dist, ov_radii, ov_scale, ov_color):
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     empty = placeholder_fig('Run a map fit', theme=theme)
     chi2_empty = placeholder_fig('Enable “χ² analysis at pixel” and run a fit', theme=theme)
     kde_empty = placeholder_fig('Run a map fit to see parameter KDEs', theme=theme)
+    no_bar = (dash.no_update,) * 4
     if not n_clicks:
         return (dash.no_update, dash.no_update, empty, empty, empty, empty, empty, kde_empty,
-                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty)
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty) + no_bar
+    with _probe_job_lock:
+        if _fit_progress['running']:
+            return (html.Span('A map fit is already running…', className='kosma-muted'),
+                    *(dash.no_update,) * 12, *no_bar)
+        _fit_progress.update(running=True, frac=0.0, message='Starting…', error=None)
 
     opts = fit_options or []
     try:
         result = run_map_fit_job(
-            maps_json, errors_json, output_dir, idef, nz, ny, nx, method,
+            fit_lines, fit_maps, fit_errors, nh_map, output_dir, idef, nz, ny, nx, method,
             chi2_i, chi2_j, opts, opts, opts, opts, atten_refit='atten' in opts,
+            fit_method=fit_mode or 'chi2',
         )
     except Exception as exc:
+        with _probe_job_lock:
+            _fit_progress['running'] = False
         err = html.Span(f'\u2717  {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
         return (err, (state or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
-                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty)
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
+                True, {'display': 'none'}, dash.no_update, dash.no_update)
 
+    with _probe_job_lock:  # before drawing, so a figure error cannot block later fits
+        _fit_progress.update(running=False, frac=1.0, message='Done')
     # WCS from the reference observed FITS (stored on the result)
-    figs = gf.fit_result_figures(result, theme=theme, colorscale=colorscale,
-                                 overlay=_fit_map_overlay(ov_dist, ov_radii, ov_scale, ov_color))
+    try:
+        figs = gf.fit_result_figures(
+            result, theme=theme, colorscale=colorscale,
+            overlay=_fit_map_overlay(ov_dist, ov_radii, ov_scale, ov_color))
+    except Exception as exc:  # the fit worked; say so instead of a silent blank page
+        err = html.Span(f'\u2717  Fit finished and FITS saved to '
+                        f'{result.get("output_dir", "")}, but drawing the figures failed: '
+                        f'{type(exc).__name__}: {exc}',
+                        style={'color': '#d62728', 'fontWeight': '600'})
+        return (err, (state or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
+                True, {'display': 'none'}, dash.no_update, dash.no_update)
     ref = result.get('reference_line', '')
     nlines = len(result.get('lines_fitted') or [])
     axes_label = result.get('fit_axes_label') or result.get('fit_axis_config', {}).get('axis_x', '')
     status = html.Span([
         html.Span('\u2713  Map fit complete. ', style={'color': '#2ca02c', 'fontWeight': '700'}),
-        html.Span(f'{nlines} line(s), fit axes: {axes_label}, reference footprint: {ref}. '),
+        html.Span('Bayesian grid posterior (median, 16–84 %). '
+                  if result.get('fit_method') == 'bayes' else 'χ² minimum. '),
+        html.Span(f'{nlines} line(s), fit axes: {axes_label}, reference footprint: {ref}'
+                  + (', intensities per N_H. ' if result.get('column_density_corrected')
+                     else '. ')),
         html.Span('FITS saved to '),
         html.Code(result.get('output_dir', '')),
         html.Span(f"  \u2014  x: {os.path.basename(result.get('x_fits_path', ''))}, "
@@ -17864,7 +18309,41 @@ def handle_map_fit(n_clicks, maps_json, errors_json, output_dir, idef,
         _chi2_detail_figure(figs, 'chi2_z_profile', 'No third-axis χ² profile', theme=theme),
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours (enable χ² analysis)', theme=theme),
+        True, {'display': 'block'}, {'width': '100%'}, '100%  ·  Done',
     )
+
+
+# Start the Map fit progress bar in the browser at the click, before the (long) fit
+# callback returns; poll_fit_progress then redraws it from ``_fit_progress``.
+app.clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        return [false, {'display': 'block'}, {'width': '0%'}, '0%  ·  Starting…'];
+    }
+    """,
+    Output('fit-progress-interval', 'disabled'),
+    Output('fit-progress-wrap', 'style'),
+    Output('fit-progress-fill', 'style'),
+    Output('fit-progress-label', 'children'),
+    Input('btn-run-map-fit', 'n_clicks'),
+    prevent_initial_call=True,
+)
+
+
+@app.callback(
+    Output('fit-progress-fill', 'style', allow_duplicate=True),
+    Output('fit-progress-label', 'children', allow_duplicate=True),
+    Input('fit-progress-interval', 'n_intervals'),
+    prevent_initial_call=True,
+)
+def poll_fit_progress(_n):
+    """Redraw the Map fit progress bar while a fit runs."""
+    snap = _probe_snapshot(_fit_progress)
+    if not snap.get('running'):
+        raise PreventUpdate
+    pct = int(round(100.0 * float(snap.get('frac') or 0.0)))
+    return {'width': f'{pct}%'}, f'{pct}%  ·  {snap.get("message") or "Working…"}'
 
 
 @app.callback(
@@ -17880,6 +18359,14 @@ def handle_map_fit(n_clicks, maps_json, errors_json, output_dir, idef,
     Output('plot-fit-chi2-bars', 'figure', allow_duplicate=True),
     Output('plot-fit-species-contours', 'figure', allow_duplicate=True),
     Output('plot-fit-delta-att', 'figure'),
+    Output('plot-fit-atten-x', 'figure'),
+    Output('plot-fit-atten-y', 'figure'),
+    Output('plot-fit-atten-z', 'figure'),
+    Output('plot-fit-sigma-x', 'figure'),
+    Output('plot-fit-sigma-y', 'figure'),
+    Output('plot-fit-sigma-z', 'figure'),
+    Output('plot-fit-edge', 'figure'),
+    Output('plot-fit-posterior', 'figure'),
     Input('plot-theme', 'value'),
     Input('grid-colorscale', 'value'),
     Input('fit-state', 'data'),
@@ -17892,7 +18379,7 @@ def handle_map_fit(n_clicks, maps_json, errors_json, output_dir, idef,
 def refresh_fit_figures_on_theme(plot_theme, grid_colorscale, _fit_state,
                                  ov_dist, ov_radii, ov_scale, ov_color):
     if not _fit_results:
-        return (dash.no_update,) * 12
+        return (dash.no_update,) * 20
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     figs = gf.fit_result_figures(_fit_results, theme=theme, colorscale=colorscale,
@@ -17910,7 +18397,18 @@ def refresh_fit_figures_on_theme(plot_theme, grid_colorscale, _fit_state,
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours (enable χ² analysis)', theme=theme),
         figs.get('delta_att', placeholder_fig(
-            'No ε_att map — load an attenuated line-intensity overlay and tick the ε_att option',
+            'No Δ map — load an attenuated line-intensity overlay and tick the Δ option',
+            theme=theme)),
+        *(figs.get(f'atten_{ax}', placeholder_fig(
+            'No attenuated-CR fit — load an attenuated line-intensity overlay and tick Δ',
+            theme=theme)) for ax in ('x', 'y', 'z')),
+        *(figs.get(f'sigma_{ax}', placeholder_fig(
+            'No σ map — choose the Bayesian method or tick “uncertainty maps”',
+            theme=theme)) for ax in ('x', 'y', 'z')),
+        figs.get('edge', placeholder_fig('Edge probability: Bayesian fit method only',
+                                         theme=theme)),
+        figs.get('posterior', placeholder_fig(
+            'Enable “χ² analysis at pixel” and run a fit for the posterior at the pixel',
             theme=theme)),
     )
 
@@ -17940,6 +18438,7 @@ def _fit_map_overlay(dist, radii_text, scale, color):
     Output('plot-fit-chi2-z', 'figure', allow_duplicate=True),
     Output('plot-fit-chi2-bars', 'figure', allow_duplicate=True),
     Output('plot-fit-species-contours', 'figure', allow_duplicate=True),
+    Output('plot-fit-posterior', 'figure', allow_duplicate=True),
     Input('fit-chi2-i', 'value'),
     Input('fit-chi2-j', 'value'),
     Input('fit-state', 'data'),
@@ -17954,7 +18453,7 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
     colorscale = _parse_grid_colorscale(grid_colorscale)
     chi2_empty = placeholder_fig('Run a map fit with χ² analysis enabled', theme=theme)
     if not _fit_results or not _fit_results.get('chi2_reanalysis'):
-        return chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty
+        return (chi2_empty,) * 6
     if chi2_i is None or chi2_j is None:
         figs = gf.chi2_analysis_figures(_fit_results, theme=theme, colorscale=colorscale)
     else:
@@ -17982,6 +18481,12 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
         _chi2_detail_figure(figs, 'chi2_z_profile', 'No third-axis χ² profile', theme=theme),
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours at this pixel', theme=theme),
+        gf.fig_posterior_marginals(
+            gf.posterior_marginals_at_pixel(
+                _fit_results, _fit_results.get('chi2_analysis_pixel')),
+            _fit_results, theme=theme, colorscale=colorscale,
+        ) or placeholder_fig('No posterior at this pixel (outside the map, no valid '
+                             'data, or no model within the χ² cap)', theme=theme),
     )
 
 

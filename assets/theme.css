@@ -1143,6 +1143,29 @@ textarea.kosma-input {
   flex-shrink: 0;
 }
 
+/* Map fit: one observed line per row (line | map + Browse | error + Browse | Remove). */
+.fit-line-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(220px, 3fr) minmax(200px, 2fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.fit-line-head {
+  margin-bottom: 2px;
+}
+
+@media (max-width: 900px) {
+  .fit-line-row {
+    grid-template-columns: 1fr;
+  }
+
+  .fit-line-head {
+    display: none;
+  }
+}
+
 .load-status {
   margin-top: 8px;
   font-size: 13px;
@@ -1906,4 +1929,25 @@ body:has(#app-root) [class$="-MenuList"] {
   display: inline-flex !important;
   width: auto !important;
   align-items: center;
+}
+
+/* Map fit results: three figures per row, fewer on narrow windows. */
+.fit-fig-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 18px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 1280px) {
+  .fit-fig-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .fit-fig-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import grid_interp as gi
 import grid_naming as gn
 import map_fit as _map_fit_mod
+from map_fit_extras import is_ratio_name, split_ratio_name  # noqa: F401 (re-export)
 import smli_labels
 import plot_style as ps
 
@@ -96,7 +98,16 @@ def list_simline_line_keys(simline: dict, idef: str) -> List[str]:
             raw = row.get('transition')
             if raw:
                 keys.add(spectroscopic_line_key(species, raw))
-    return sorted(keys)
+    return sorted(keys, key=natural_line_order)
+
+
+def natural_line_order(key: str) -> list:
+    """Sort key grouping by species, then transition numbers numerically.
+
+    ``CO(2-1)`` < ``CO(3-2)`` < ``CO(23-22)`` (plain ``sorted`` puts 23-22 before 3-2).
+    Text and integer chunks alternate at fixed positions, so keys always compare.
+    """
+    return [int(c) if c.isdigit() else c for c in re.split(r'(\d+)', key)]
 
 
 def _axis_log10(phys: np.ndarray, logscale: bool) -> np.ndarray:
@@ -111,8 +122,22 @@ def _sort_axis(phys: np.ndarray, logscale: bool) -> Tuple[np.ndarray, np.ndarray
     return phys[order], order
 
 
+def fit_line_key(species: str, raw_transition: str, frequency_ghz) -> str:
+    """Map-fit line name: transition label plus rest frequency, e.g. ``CO(3-2) 345.796 GHz``.
+
+    The frequency identifies the line (KoSens ``SPECIES-<freq>ghz`` convention), so two
+    transitions whose labels print the same are never merged; the label is for reading.
+    """
+    key = spectroscopic_line_key(species, raw_transition)
+    try:
+        f = float(frequency_ghz)
+    except (TypeError, ValueError):
+        return key
+    return f'{key} {f:.7g} GHz' if np.isfinite(f) and f > 0 else key
+
+
 def _line_lookup(simline: dict, idef: str) -> Dict[str, Tuple[str, int]]:
-    """Map spectroscopic line key -> (species, transition row index)."""
+    """Map-fit line name (:func:`fit_line_key`) -> (species, transition row index)."""
     out = {}
     transitions = simline.get('transitions') or {}
     for (species, idf), rows in transitions.items():
@@ -122,9 +147,18 @@ def _line_lookup(simline: dict, idef: str) -> Dict[str, Tuple[str, int]]:
             raw = row.get('transition')
             if not raw:
                 continue
-            key = spectroscopic_line_key(species, raw)
+            key = fit_line_key(species, raw, row.get('frequency'))
+            if key in out:  # same label and frequency: keep both, tell them apart
+                key = f"{key} #{int(row['idx'])}"
             out[key] = (species, int(row['idx']))
     return out
+
+
+def list_fit_line_keys(simline: dict, idef: str) -> List[str]:
+    """Map-fit line names in natural order (species, then transition numbers)."""
+    if not simline:
+        return []
+    return sorted(_line_lookup(simline, idef), key=natural_line_order)
 
 
 def fit_axis_config(axis_tokens: dict) -> dict:
@@ -174,8 +208,15 @@ def build_native_grid_3d(
     axis_x: str,
     axis_y: str,
     axis_z: str,
+    column_nh: Optional[Callable[[tuple], float]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Native (nz, ny, nx) intensity cube on the selected parameter triple."""
+    """Native (nz, ny, nx) intensity cube on the selected parameter triple.
+
+    ``column_nh(tokens)`` (optional) returns the model's clump column
+    N_H = N(H) + 2 N(H2) + N(H+) [cm^-2]; each intensity is then divided by it,
+    giving intensity per H column (KoSens ``correction_col_dens``). It must be
+    paired with observed maps divided by an observed N_H map.
+    """
     x_tokens = list(axis_tokens[axis_x])
     y_tokens = list(axis_tokens[axis_y])
     z_tokens = list(axis_tokens[axis_z])
@@ -190,7 +231,10 @@ def build_native_grid_3d(
                     axis_tokens, axis_x=axis_x, axis_y=axis_y, axis_z=axis_z,
                     xt=xt, yt=yt, zt=zt,
                 )
-                grid[iz, iy, ix] = get_intensity(tuple(tokens), species, idef, transition_idx)
+                val = get_intensity(tuple(tokens), species, idef, transition_idx)
+                if column_nh is not None:
+                    val = val / column_nh(tuple(tokens))
+                grid[iz, iy, ix] = val
 
     x_phys = np.array([decode(axis_x, t) for t in x_tokens], dtype=float)
     y_phys = np.array([decode(axis_y, t) for t in y_tokens], dtype=float)
@@ -251,13 +295,17 @@ def build_grids_3d_dict(
     line_names: Optional[List[str]] = None,
     target_shape: Tuple[int, int, int] = DEFAULT_TARGET_SHAPE_3D,
     method: str = 'linear',
+    column_nh: Optional[Callable[[tuple], float]] = None,
+    progress: Optional[Callable[[float, str], None]] = None,
 ) -> Dict[str, dict]:
     """
     Build ``my_grids_3d``-compatible dict for map fitting.
 
     The three cube axes are chosen from ``axis_tokens`` via
     :func:`grid_naming.resolve_fit_axes` (PDR triple when available, otherwise
-    the first three varying parameters).
+    the first three varying parameters). ``column_nh``: see
+    :func:`build_native_grid_3d` (intensity per H column when given).
+    ``progress(frac, message)`` is called before each line's cube is built.
     """
     axis_cfg = fit_axis_config(axis_tokens)
     axis_x = axis_cfg['axis_x']
@@ -269,7 +317,7 @@ def build_grids_3d_dict(
 
     lookup = _line_lookup(simline, idef)
     if line_names is None:
-        line_names = sorted(lookup.keys())
+        line_names = sorted(lookup.keys(), key=natural_line_order)
     else:
         missing = [n for n in line_names if n not in lookup]
         if missing:
@@ -278,11 +326,16 @@ def build_grids_3d_dict(
                 f'Available: {sorted(lookup.keys())}'
             )
 
+    if progress is not None:
+        progress(0.0, f'Model cube 1 of {len(line_names)}: {line_names[0]}')
     first_species, first_tidx = lookup[line_names[0]]
     native, x_phys, y_phys, z_phys = build_native_grid_3d(
         axis_tokens, decode, logscale, get_intensity, idef, first_species, first_tidx,
-        axis_x=axis_x, axis_y=axis_y, axis_z=axis_z,
+        axis_x=axis_x, axis_y=axis_y, axis_z=axis_z, column_nh=column_nh,
     )
+    if column_nh is not None and not np.isfinite(native).any():
+        raise ValueError('No model has a finite clump column N_H (cd_h, cd_h2 missing?); '
+                         'clear the N_H map field to fit uncorrected intensities.')
     resampled, fx, fy, fz = resample_grid_3d(
         native, x_phys, y_phys, z_phys, target_shape=target_shape, method=method,
         logscale_x=logscale(axis_x), logscale_y=logscale(axis_y), logscale_z=logscale(axis_z),
@@ -290,14 +343,16 @@ def build_grids_3d_dict(
     z_mesh, y_mesh, x_mesh = np.meshgrid(fz, fy, fx, indexing='ij')
 
     out = {}
-    for name in line_names:
+    for k, name in enumerate(line_names):
+        if progress is not None:
+            progress(k / len(line_names), f'Model cube {k + 1} of {len(line_names)}: {name}')
         species, tidx = lookup[name]
         if name == line_names[0]:
             cube = resampled
         else:
             nat, _, _, _ = build_native_grid_3d(
                 axis_tokens, decode, logscale, get_intensity, idef, species, tidx,
-                axis_x=axis_x, axis_y=axis_y, axis_z=axis_z,
+                axis_x=axis_x, axis_y=axis_y, axis_z=axis_z, column_nh=column_nh,
             )
             cube, _, _, _ = resample_grid_3d(
                 nat, x_phys, y_phys, z_phys, target_shape=target_shape, method=method,
@@ -323,6 +378,52 @@ def parse_json_dict(text: Optional[str]) -> dict:
     return data
 
 
+def collect_fit_inputs(lines, maps, errors, column_density=None):
+    """Turn the Map-fit rows into ``(maps, errors, column_density_map)``.
+
+    ``lines`` / ``maps`` / ``errors`` are parallel lists from the UI rows. A row
+    with neither a line name nor a map is ignored. An error is a positive number
+    (absolute, in map units) or a FITS path; blank means the fit's default
+    fractional error. ``column_density`` is blank, a positive number or a FITS
+    path (N_H in cm^-2).
+    """
+    def _number_or_path(text, what):
+        text = str(text or '').strip()
+        if not text:
+            return None
+        try:
+            val = float(text)
+        except ValueError:
+            path = os.path.expanduser(text)
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f'{what} not found: {path}')
+            return path
+        if not np.isfinite(val) or val <= 0:
+            raise ValueError(f'{what} must be a positive number, got {text!r}')
+        return val
+
+    out_maps, out_errs = {}, {}
+    for line, path, err in zip(lines or [], maps or [], errors or []):
+        line = str(line or '').strip()
+        path = str(path or '').strip()
+        if not line and not path:
+            continue
+        if not line:
+            raise ValueError(f'Give the line name for {path}')
+        if not path:
+            raise ValueError(f'Pick the observed FITS map for {line}')
+        if line in out_maps:
+            raise ValueError(f'Line {line!r} is listed twice')
+        path = os.path.expanduser(path)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f'Observed map not found for {line!r}: {path}')
+        out_maps[line] = path
+        err_val = _number_or_path(err, f'Error for {line}')
+        if err_val is not None:
+            out_errs[line] = err_val
+    return out_maps, out_errs, _number_or_path(column_density, 'N_H map')
+
+
 def target_units_for_idef(idef: str) -> str:
     return TARGET_UNITS_JERG if idef == 'jerg' else TARGET_UNITS_JTEMP
 
@@ -341,8 +442,18 @@ def run_map_fit(
     plot_contours: bool = False,
     axis_config: Optional[dict] = None,
     output_prefix: str = 'fitted',
+    column_density_map=None,
+    fit_method: str = 'chi2',
+    progress: Optional[Callable[[float, str], None]] = None,
 ) -> dict:
-    """Run ``fit_fits_maps_to_grids_3d`` and return the results dict."""
+    """Run ``fit_fits_maps_to_grids_3d`` and return the results dict.
+
+    ``fit_method``: ``'chi2'`` (minimum cell) or ``'bayes'`` (grid posterior
+    medians, 16–84 % σ maps and an edge-probability map); see docs/map_fit_method.md.
+
+    ``column_density_map`` (number or FITS path): observed line maps and errors
+    are divided by it; the grids must then be built with ``column_nh``.
+    """
     os.makedirs(output_dir, exist_ok=True)
     axis_cfg = axis_config or grid_dicts_3d.get('_fit_axis_config') or {}
     if not axis_cfg:
@@ -384,13 +495,16 @@ def run_map_fit(
         chi2_plot_species_slices=False,
         create_uncertainty_maps=create_uncertainty_maps,
         create_chi2_dominant_map=True,
+        column_density_map=column_density_map,
+        fit_method=fit_method,
+        progress=progress,
     )
     result['fit_axis_config'] = axis_cfg
     return result
 
 
 def attenuation_shift_map(z_const, z_atten):
-    """ε_att = log10(z_atten / z_const) per pixel (KoSens ``atten_shift_map``)."""
+    """Δ = log10(z_atten / z_const) per pixel (KoSens ``atten_shift_map``)."""
     z_const = np.asarray(z_const, dtype=float)
     z_atten = np.asarray(z_atten, dtype=float)
     with np.errstate(divide='ignore', invalid='ignore'):
@@ -554,6 +668,11 @@ def _first_present(mapping: dict, *keys):
     return None
 
 
+def _map_height(sky_ratio: float) -> int:
+    """Figure height for a sky map shown three per row (~500 px wide column)."""
+    return int(max(380, min(600, 320 * sky_ratio + 110)))
+
+
 def fig_fits_map(
     data: np.ndarray,
     title: str,
@@ -614,7 +733,7 @@ def fig_fits_map(
     ))
     if overlay:
         _add_physical_overlay(fig, overlay, wcs, x_coords, y_coords, header)
-    plot_height = int(max(520, min(780, 420 * sky_ratio)))
+    plot_height = _map_height(sky_ratio)
     t = _fit_theme_colors(theme)
     fig.update_layout(
         title=dict(text=title, x=0.02, xanchor='left',
@@ -757,7 +876,7 @@ def fig_chi2_dominant_map(
             name=labels[idx], showlegend=True,
         ))
 
-    plot_height = int(max(520, min(780, 420 * sky_ratio)))
+    plot_height = _map_height(sky_ratio)
     t = _fit_theme_colors(theme)
     fig.update_layout(
         title=dict(
@@ -766,11 +885,14 @@ def fig_chi2_dominant_map(
         ),
         paper_bgcolor=t['paper_bg'],
         plot_bgcolor=t['plot_bg'],
-        margin=dict(l=60, r=160, t=48, b=54),
+        # Legend under the map: a right-hand legend of long line names would squeeze
+        # the map in a one-third-width column.
+        margin=dict(l=60, r=20, t=48, b=54),
         autosize=True,
-        height=plot_height,
+        height=plot_height + 30 * len(present),
         font=dict(color=t['font']),
-        legend=dict(title='Dominant line', font=dict(color=t['font'])),
+        legend=dict(title=dict(text='Dominant line', side='top'), font=dict(color=t['font']),
+                    orientation='h', x=0, xanchor='left', y=-0.24, yanchor='top'),
         xaxis=dict(
             title=dict(text=x_label, font=ps.axis_title_font(t['font'])),
             showgrid=True, gridcolor=t['grid'],
@@ -833,6 +955,158 @@ def run_chi2_at_pixel(result: dict, pixel: Tuple[int, int]) -> Optional[dict]:
     return out
 
 
+def posterior_marginals_at_pixel(result: dict, pixel: Tuple[int, int]) -> Optional[dict]:
+    """1-D marginal posteriors of the fit parameters at one map pixel.
+
+    Rebuilds the pixel's χ² cube from the stored fit context (same observed values,
+    errors and grids as the fit) and applies ``map_fit._grid_posterior``:
+    P ∝ exp(-χ²/2) × log-uniform prior. Returns, per axis key ``'x'``/``'y'``/``'z'``,
+    ``{'values', 'edges', 'is_log', 'prob', 'q16', 'q50', 'q84'}`` (``prob`` sums to 1
+    over the cells) plus the full cube ``'post'`` (z, y, x), or ``None`` without
+    context or valid data at the pixel.
+    """
+    ctx = (result or {}).get('chi2_reanalysis')
+    if not ctx or pixel is None:
+        return None
+    ny, nx = np.shape(ctx['ref_mask'])
+    if not (0 <= int(pixel[0]) < ny and 0 <= int(pixel[1]) < nx):
+        return None
+    grids = ctx['grid_dicts_3d']
+    names = [n for n in (result.get('data_names') or []) if n in grids]
+    obs, err, _ = _map_fit_mod._pixel_observations_for_chi2_analysis(
+        ctx['all_observed_data'], ctx['all_observed_errors'], ctx['ref_mask'],
+        names, {n: True for n in names}, pixel=tuple(int(v) for v in pixel),
+    )
+    if not obs:
+        return None
+    grid_arrays = {n: np.asarray(grids[n]['grid'], dtype=float) for n in obs}
+    chi2 = _map_fit_mod._compute_chi2_grid(obs, err, grid_arrays)
+    if chi2 is None or np.nanmin(chi2) >= _map_fit_mod._CHI2_MAX_CONTRIB:
+        return None
+    vals = result.get('axis_values')
+    if not vals:
+        return None
+    axes = {key: (np.asarray(vals[key], dtype=float), axis)
+            for key, axis in (('x', 2), ('y', 1), ('z', 0))}
+    post = _map_fit_mod._grid_posterior(chi2, axes['x'][0], axes['y'][0], axes['z'][0])
+    if not np.all(np.isfinite(post)):
+        return None
+    out = {'pixel': tuple(pixel), 'post': post}
+    for key, (vals, axis) in axes.items():
+        edges, is_log = _map_fit_mod._axis_cell_edges(vals)
+        other = tuple(a for a in range(3) if a != axis)
+        q16, q50, q84 = _map_fit_mod._marginal_quantiles(post, vals, axis)
+        out[key] = {'values': vals, 'edges': edges, 'is_log': is_log,
+                    'prob': post.sum(axis=other), 'q16': q16, 'q50': q50, 'q84': q84}
+    return out
+
+
+def fig_posterior_marginals(marg: Optional[dict], result: dict, *,
+                            theme: str = 'light', colorscale: str = 'Viridis') -> Any:
+    """Corner plot of the grid posterior at one pixel.
+
+    Diagonal: 1-D marginal density per unit of log10 (or linear) axis, with the
+    16–84 % band (shaded), the median (dashed) and the prior (dotted: a posterior
+    that follows it is not constrained by the data). Lower triangle: 2-D marginal
+    density (the third parameter summed out) with the 68 % and 95 %
+    highest-posterior-density contours (``map_fit._credible_density_levels``) and the
+    pair of 1-D medians (×). Columns share the x range, rows the y range.
+    """
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+
+    if not marg or 'post' not in marg:
+        return None
+    axis_cfg = (result or {}).get('fit_axis_config') or {}
+    t = _fit_theme_colors(theme)
+    keys = ('x', 'y', 'z')
+    cube_axis = {'x': 2, 'y': 1, 'z': 0}
+
+    def coord(key, v):
+        return np.log10(v) if marg[key]['is_log'] else np.asarray(v, dtype=float)
+
+    def label(key):
+        lab = axis_cfg.get(f'set_{key}_name', key)
+        inner = lab.strip('$') if lab.startswith('$') and lab.endswith('$') else lab
+        return f'log₁₀({inner})' if marg[key]['is_log'] else inner
+
+    fig = make_subplots(rows=3, cols=3, horizontal_spacing=0.05, vertical_spacing=0.05)
+    for r, rk in enumerate(keys, start=1):
+        for c, ck in enumerate(keys, start=1):
+            if c > r:
+                fig.update_xaxes(visible=False, row=r, col=c)
+                fig.update_yaxes(visible=False, row=r, col=c)
+                continue
+            m = marg[ck]
+            edges = m['edges']
+            fig.update_xaxes(range=[edges[0], edges[-1]], gridcolor=t['grid'], row=r, col=c,
+                             title_text=label(ck) if r == 3 else '',
+                             showticklabels=r == 3)
+            if r == c:  # 1-D marginal
+                dens = m['prob'] / np.diff(edges)
+                step_x = np.repeat(edges, 2)[1:-1]
+                fig.add_vrect(x0=float(coord(ck, m['q16'])), x1=float(coord(ck, m['q84'])),
+                              fillcolor='rgba(46, 134, 171, 0.18)', line_width=0,
+                              row=r, col=c)
+                fig.add_trace(go.Scatter(
+                    x=step_x, y=np.repeat(dens, 2), mode='lines',
+                    line=dict(color='#2E86AB', width=2.2), name='posterior',
+                    showlegend=r == 1,
+                    hovertemplate=f'{label(ck)}=%{{x:.2f}}<br>density=%{{y:.3g}}<extra></extra>',
+                ), row=r, col=c)
+                fig.add_trace(go.Scatter(
+                    x=step_x, y=np.full(step_x.size, 1.0 / (edges[-1] - edges[0])),
+                    mode='lines', line=dict(color=t['font'], width=1.2, dash='dot'),
+                    name='prior', showlegend=r == 1, hoverinfo='skip',
+                ), row=r, col=c)
+                fig.add_vline(x=float(coord(ck, m['q50'])),
+                              line=dict(color=t['font'], dash='dash', width=1.5),
+                              row=r, col=c)
+                fig.update_yaxes(rangemode='tozero', gridcolor=t['grid'], showticklabels=False,
+                                 row=r, col=c)
+                continue
+            # 2-D marginal: rows = row parameter, columns = column parameter
+            n = marg[rk]
+            other = ({0, 1, 2} - {cube_axis[rk], cube_axis[ck]}).pop()
+            prob2 = marg['post'].sum(axis=other)  # dims ordered (row param, col param)
+            area = np.outer(np.diff(n['edges']), np.diff(edges))
+            dens2 = prob2 / area
+            l68, l95 = _map_fit_mod._credible_density_levels(prob2, area)
+            xc, yc = coord(ck, m['values']), coord(rk, n['values'])
+            fig.add_trace(go.Heatmap(
+                x=xc, y=yc, z=dens2, colorscale=colorscale, showscale=False,
+                hovertemplate=(f'{label(ck)}=%{{x:.2f}}<br>{label(rk)}=%{{y:.2f}}'
+                               '<br>density=%{z:.3g}<extra></extra>'),
+            ), row=r, col=c)
+            if np.isfinite(l68) and np.isfinite(l95) and xc.size > 1 and yc.size > 1:
+                fig.add_trace(go.Contour(
+                    x=xc, y=yc, z=dens2, showscale=False, hoverinfo='skip',
+                    contours=dict(coloring='lines', start=l95, end=l68,
+                                  size=max(l68 - l95, 1e-300)),
+                    line=dict(color=t['font'], width=1.5), name='68 / 95 % regions',
+                ), row=r, col=c)
+            fig.add_trace(go.Scatter(
+                x=[float(coord(ck, m['q50']))], y=[float(coord(rk, n['q50']))],
+                mode='markers', marker=dict(symbol='x', size=9, color='white',
+                                            line=dict(width=1, color='black')),
+                name='medians', showlegend=False, hoverinfo='skip',
+            ), row=r, col=c)
+            fig.update_yaxes(range=[n['edges'][0], n['edges'][-1]], gridcolor=t['grid'],
+                             title_text=label(rk) if c == 1 else '', showticklabels=c == 1,
+                             row=r, col=c)
+    i, j = marg['pixel']
+    fig.update_layout(
+        title=dict(text=f'Posterior corner plot at pixel ({i}, {j}) — median (dashed / ×), '
+                        '16–84 % (shaded), 68 % and 95 % regions (contours)',
+                   x=0.02, xanchor='left', font=ps.title_font(t['title'])),
+        paper_bgcolor=t['paper_bg'], plot_bgcolor=t['plot_bg'],
+        margin=dict(l=70, r=20, t=60, b=60), autosize=True, height=760,
+        font=dict(color=t['font']),
+        legend=dict(font=dict(color=t['font']), x=0.70, y=0.95, xanchor='left'),
+    )
+    return fig
+
+
 def fig_chi2_pixel_map(
     chi2_map: np.ndarray,
     *,
@@ -879,12 +1153,13 @@ def fig_chi2_pixel_map(
         plot_bgcolor=t['plot_bg'],
         margin=dict(l=60, r=52, t=48, b=54),
         autosize=True,
-        height=int(max(520, min(780, 420 * ny / max(nx, 1)))),
+        height=_map_height(ny / max(nx, 1)) + (30 if chi2_pixel is not None else 0),
         font=dict(color=t['font']),
         xaxis=dict(title='Pixel column', showgrid=True, gridcolor=t['grid']),
         yaxis=dict(title='Pixel row', showgrid=True, gridcolor=t['grid'], scaleanchor='x'),
         showlegend=chi2_pixel is not None,
-        legend=dict(font=dict(color=t['font'])),
+        legend=dict(font=dict(color=t['font']), orientation='h',
+                    x=0, xanchor='left', y=-0.24, yanchor='top'),
     )
     return fig
 
@@ -1453,6 +1728,18 @@ def chi2_analysis_figures(
     return figs
 
 
+def _shared_log_range(*maps) -> dict:
+    """``{zmin, zmax}`` in log10 over the positive finite values of all maps."""
+    vals = [np.log10(m[np.isfinite(m) & (m > 0)]) for m in
+            (np.asarray(m, dtype=float) for m in maps if m is not None)]
+    vals = [v for v in vals if v.size]
+    if not vals:
+        return {}
+    lo = float(min(v.min() for v in vals))
+    hi = float(max(v.max() for v in vals))
+    return {'zmin': lo, 'zmax': hi} if hi > lo else {}
+
+
 def fit_result_figures(result: dict, fits_header=None, *,
                        theme='light', colorscale='Viridis',
                        overlay: Optional[dict] = None) -> Dict[str, Any]:
@@ -1461,29 +1748,20 @@ def fit_result_figures(result: dict, fits_header=None, *,
         return {}
     header = fits_header if fits_header is not None else result.get('fits_header')
     axis_cfg = result.get('fit_axis_config') or {}
-    figs = {
-        'x': fig_fits_map(
-            result['x_param_map'],
-            axis_cfg.get('x_map_title', 'Best-fit x parameter'),
-            header=header, zscale='log',
-            colorbar_title=axis_cfg.get('x_colorbar', ''),
-            theme=theme, colorscale=colorscale, overlay=overlay,
-        ),
-        'y': fig_fits_map(
-            result['y_param_map'],
-            axis_cfg.get('y_map_title', 'Best-fit y parameter'),
-            header=header, zscale='log',
-            colorbar_title=axis_cfg.get('y_colorbar', ''),
-            theme=theme, colorscale=colorscale, overlay=overlay,
-        ),
-        'z': fig_fits_map(
-            result['z_param_map'],
-            axis_cfg.get('z_map_title', 'Best-fit z parameter'),
-            header=header, zscale='log',
-            colorbar_title=axis_cfg.get('z_colorbar', ''),
-            theme=theme, colorscale=colorscale, overlay=overlay,
-        ),
-    }
+    att = result.get('atten_fit') or {}
+    figs = {}
+    for ax in ('x', 'y', 'z'):
+        const_map = result[f'{ax}_param_map']
+        att_map = att.get(f'{ax}_param_map')
+        # Constant-CR and attenuated maps share one log10 colour range, so a shift
+        # between the two fits is visible and not absorbed by per-panel scaling.
+        lim = _shared_log_range(const_map, att_map)
+        title = axis_cfg.get(f'{ax}_map_title', f'Best-fit {ax} parameter')
+        kw = dict(header=header, zscale='log', colorbar_title=axis_cfg.get(f'{ax}_colorbar', ''),
+                  theme=theme, colorscale=colorscale, overlay=overlay, **lim)
+        figs[ax] = fig_fits_map(const_map, title + (' (constant CR)' if att else ''), **kw)
+        if att_map is not None and np.any(np.isfinite(att_map)):
+            figs[f'atten_{ax}'] = fig_fits_map(att_map, title + ' (attenuated CR)', **kw)
     chi2_red = result.get('chi2_reduced_map')
     if chi2_red is not None and np.any(np.isfinite(chi2_red)):
         figs['chi2'] = fig_fits_map(
@@ -1504,12 +1782,38 @@ def fit_result_figures(result: dict, fits_header=None, *,
     if shift is not None and np.any(np.isfinite(shift)):
         lim = float(np.nanmax(np.abs(shift))) or 0.1
         figs['delta_att'] = fig_fits_map(
-            shift, 'ε<sub>att</sub> = log<sub>10</sub>(z<sub>atten</sub> / z<sub>const</sub>) '
+            shift, 'Δ = log<sub>10</sub>(z<sub>atten</sub> / z<sub>const</sub>) '
                    '— fit with attenuated vs constant-CR grids',
             header=header, zscale='linear', colorscale='RdBu_r',
-            colorbar_title='ε<sub>att</sub> [dex]', theme=theme,
+            colorbar_title='Δ [dex]', theme=theme,
             zmin=-lim, zmax=lim, overlay=overlay,
         )
+    bayes = result.get('fit_method') == 'bayes'
+    sig_prior = result.get('sigma_prior') or {}
+    for ax in ('x', 'y', 'z'):
+        sig = result.get(f'{ax}_sigma_map')
+        if sig is None or not np.any(np.isfinite(sig)):
+            continue
+        name = axis_cfg.get(f'{ax}_map_title', ax)
+        how = '½(q84 − q16), posterior' if bayes else 'Δχ² profile'
+        ref = f' — prior alone: {sig_prior[ax]:.2f} dex' if ax in sig_prior else ''
+        figs[f'sigma_{ax}'] = fig_fits_map(
+            sig, f'σ {name} [{how}]{ref}', header=header, zscale='linear',
+            colorscale=colorscale, colorbar_title='σ [dex]', theme=theme, overlay=overlay,
+        )
+    edge = result.get('edge_prob_map')
+    if edge is not None and np.any(np.isfinite(edge)):
+        ref = result.get('edge_prob_prior')
+        ref_txt = f' — prior alone: {ref:.2f}' if ref is not None else ''
+        figs['edge'] = fig_fits_map(
+            edge, f'Posterior probability at the grid edge{ref_txt}', header=header,
+            zscale='linear', colorscale=colorscale, colorbar_title='P<sub>edge</sub>',
+            theme=theme, zmin=0.0, zmax=1.0, overlay=overlay,
+        )
+    marg = posterior_marginals_at_pixel(result, result.get('chi2_analysis_pixel'))
+    post_fig = fig_posterior_marginals(marg, result, theme=theme, colorscale=colorscale)
+    if post_fig is not None:
+        figs['posterior'] = post_fig
     kde_fig = fig_fitted_params_kde(result, theme=theme)
     if kde_fig is not None:
         figs['kde'] = kde_fig

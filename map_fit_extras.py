@@ -23,6 +23,35 @@ ZETA_H_CONSOLE = 'zeta_H'
 
 
 
+def is_ratio_name(name: str) -> bool:
+    """True for an observed ratio map ``A/B``: a ``/`` outside every bracket.
+
+    Fraction labels such as ``C+(3/2-1/2)`` keep their ``/`` inside the brackets.
+    """
+    depth = 0
+    for ch in str(name):
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        elif ch == '/' and depth == 0:
+            return True
+    return False
+
+
+def split_ratio_name(name: str) -> tuple:
+    """``'A/B'`` -> ``('A', 'B')`` at the first top-level ``/``."""
+    depth = 0
+    for i, ch in enumerate(str(name)):
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        elif ch == '/' and depth == 0:
+            return name[:i].strip(), name[i + 1:].strip()
+    raise ValueError(f'{name!r} is not a ratio name A/B')
+
+
 def convert_transition_names_func(names):
   """Pass-through: transition names are already spectroscopic in this tool."""
   return list(names)
@@ -164,7 +193,7 @@ def transition_ratio_pairs(line_keys):
     all_transitions = []
     for key in line_keys or []:
         name = str(key)
-        if not name or '/' in name.split('(', 1)[0]:
+        if not name or is_ratio_name(name):
             continue
         try:
             molecule, upper, lower, energy_level = _spectroscopic_line_key_metadata(name)
@@ -352,7 +381,7 @@ def create_transition_ratios(grid_dict, species_list=None, convert_transition_na
 
     def _transition_keys_from_grids():
         """Single-line keys only (exclude existing ratio names containing ``/``)."""
-        return [k for k in grid_dict if '/' not in str(k)]
+        return [k for k in grid_dict if not is_ratio_name(k)]
 
     # Prefer keys already present in grid_dict so complex SIMLINE labels are kept.
     if not species_list:
@@ -367,7 +396,7 @@ def create_transition_ratios(grid_dict, species_list=None, convert_transition_na
         seen = set()
         for entry in sl:
             key = _resolve_grid_key(entry)
-            if key is None or key in seen or '/' in str(key):
+            if key is None or key in seen or is_ratio_name(key):
                 continue
             seen.add(key)
             transition_keys.append(key)

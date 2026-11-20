@@ -216,6 +216,67 @@ def partner_class(reactants: Sequence[str], products: Sequence[str] = ()) -> str
     return 'other'
 
 
+_PARTNER_NAMES = {'e-': 'e⁻', 'PHOTON': 'hν', 'CRPHOT': 'CR hν',
+                  'CRP': 'CR', 'CR': 'CR'}
+
+
+def reaction_partner(label: str, species: str, mode: str = 'destruction') -> str:
+    """Group key of a reaction of ``species`` for "share by partner" plots.
+
+    Destruction: the reactant that is not ``species`` (e⁻, hν, CR, CO, T-des, …), so
+    ``H3+ + e- → H2 + H`` and ``H3+ + e- → 3H`` both count as e⁻.  Formation: the
+    reactant set (``H2+ + H2``).  A unimolecular reaction falls back to its label.
+    """
+    reactants, _ = parse_reaction(label)
+    toks = [normalize_token(t) for t in reactants]
+    if mode == 'formation':
+        return ' + '.join(toks) or str(label)
+    focal = normalize_token(species)
+    rest = list(toks)
+    if focal in rest:
+        rest.remove(focal)  # X + X → … keeps the second X as partner
+    if not rest:
+        return str(label)
+    tok = rest[0]
+    return _PARTNER_NAMES.get(tok) or _SURFACE_PROCESS.get(tok.upper()) or tok
+
+
+PROCESS_TYPES = ('Cosmic rays', 'Photo (hν)', 'Grain surface / desorption',
+                 'e⁻ recombination', 'Ion–neutral', 'Neutral–neutral', 'Other')
+
+
+def _is_ice(tok: str) -> bool:
+    """Grain-surface species: J-prefixed (JCO, J13CO, JOH)."""
+    return len(tok) > 1 and tok[0] == 'J' and (tok[1].isupper() or tok[1].isdigit())
+
+
+def reaction_process(label: str) -> str:
+    """Process class of a reaction, for "share by process type" plots.
+
+    Decided on the reactants, first match wins: cosmic rays (CRP, CR, CR-induced
+    photons) → photons → grain surface / ice / desorption / freeze-out → electron
+    recombination (e⁻ as reactant) → ion–neutral (any charged reactant) →
+    neutral–neutral (two or more neutrals) → other.
+    """
+    reactants, _ = parse_reaction(label)
+    toks = [normalize_token(t) for t in reactants]
+    ups = [t.upper() for t in toks]
+    if any(t in ('CRP', 'CR', 'CRPHOT') or t == 'CR-DES' for t in ups):
+        return PROCESS_TYPES[0]
+    if 'PHOTON' in toks:
+        return PROCESS_TYPES[1]
+    if any(t == 'GRAIN' or t in _SURFACE_PROCESS or t.endswith('-DES') for t in ups) \
+            or any(_is_ice(t) for t in toks):
+        return PROCESS_TYPES[2]
+    if 'e-' in toks:
+        return PROCESS_TYPES[3]
+    if any(t.endswith(('+', '-')) for t in toks):
+        return PROCESS_TYPES[4]
+    if len(toks) >= 2:
+        return PROCESS_TYPES[5]
+    return PROCESS_TYPES[6]
+
+
 def other_partner_label(reactants: Sequence[str], focal: Optional[str] = None) -> str:
     """Short edge label for 'other' partners (e.g. CH, CR)."""
     skip = {normalize_token(focal)} if focal else set()

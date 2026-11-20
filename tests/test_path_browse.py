@@ -84,3 +84,17 @@ if __name__ == '__main__':
     test_resolve_browse_path_keep_file()
     test_browse_buttons_on_layout()
     print('ok')
+
+
+def test_load_grid_browse_picks_folders():
+    """Load-tab grid Browse opens a folder chooser, so a 1000-file folder is never listed."""
+    load_buttons = {'btn-browse-dir', 'btn-browse-chem', 'btn-browse-simline',
+                    'btn-browse-overlay', 'btn-browse-chem-overlay',
+                    'btn-browse-simline-overlay'}
+    modes = {s['button']: s['mode'] for s in ap._PATH_BROWSE if s['button'] in load_buttons}
+    assert modes == dict.fromkeys(load_buttons, 'directory')
+
+
+def test_grid_fits_export_browse_is_folder():
+    spec = next(s for s in ap._PATH_BROWSE if s['button'] == 'btn-browse-grid-fits')
+    assert spec['input'] == 'grid-fits-dir' and spec['mode'] == 'directory'

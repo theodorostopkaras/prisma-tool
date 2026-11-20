@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import warnings
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -515,6 +516,221 @@ def write_map_fits(path: str, data, header=None) -> str:
     """Write a 2-D map with the observed map's header (WCS) to ``path``."""
     hdr = header.copy() if header is not None else None
     fits.PrimaryHDU(np.asarray(data, dtype=np.float32), header=hdr).writeto(path, overwrite=True)
+    return path
+
+
+_FITS_ASCII = str.maketrans({
+    '\u207B': '-', '\u00B9': '1', '\u00B2': '2', '\u00B3': '3', '\u2299': 'sun',
+    '\u03C7': 'chi', '\u03B6': 'zeta', '\u2080': '0', '\u2082': '2',
+})
+
+
+def _fits_ascii(text) -> str:
+    """FITS header strings must be printable ASCII (cm⁻³ → cm-3, χ → chi)."""
+    return str(text).translate(_FITS_ASCII).encode('ascii', 'replace').decode()
+
+
+# Card set and order of KoSens ``FITS_HEADER`` (kosens/main_functions.py), then the
+# PRISMA slice details.  Source: 'auto' = computed per exported slice; 'cfg:<path>'
+# = the grid's pdr_config value when every model shares it; None = left empty
+# unless the user types a value.  KoSens' fixed constants are not copied, because
+# they need not describe the loaded grid.  SIMPLE/BITPIX/NAXIS* come from the
+# data and DATASUM/CHECKSUM are computed on write.
+KOSENS_HEADER_CARDS = (
+    ('AUTHOR', None, 'author of the file'),
+    ('DATE', 'auto', 'file creation date (YYYY-MM-DDThh:mm:ss UT)'),
+    ('DATAMIN', 'auto', 'minimum finite data value'),
+    ('DATAMAX', 'auto', 'maximum finite data value'),
+    ('ABUNDPAH', None, 'PAH Abundance (PAH/H)'),
+    ('ABUNDDST', None, 'Dust Abundance wrt local ISM'),
+    ('ABUNDZ', 'cfg:physical_params.metallicity', 'Dust and Metals wrt local ISM (Z=1)'),
+    ('ABUNDHE', 'cfg:element_abundances.he', 'Helium Abundance (He/H)'),
+    ('ABUNDC', 'cfg:element_abundances.c', 'Carbon Abundance (C/H)'),
+    ('ABUND13C', 'cfg:element_abundances.c13', 'Carbon Abundance (13C/H)'),
+    ('ABUNDO', 'cfg:element_abundances.o', 'Oxygen Abundance (O/H)'),
+    ('ABUND18O', 'cfg:element_abundances.o18', 'Oxygen Abundance (18O/H)'),
+    ('ABUNDSI', 'cfg:element_abundances.si', 'Silicon Abundance (Si/H)'),
+    ('ABUNDMG', 'cfg:element_abundances.mg', 'Magnesium Abundance (Mg/H)'),
+    ('ABUNDS', 'cfg:element_abundances.s', 'Sulphur Abundance (S/H)'),
+    ('ABUNDN', 'cfg:element_abundances.n', 'Nitrogen Abundance (N/H)'),
+    ('ABUNDFE', 'cfg:element_abundances.fe', 'Iron Abundance (Fe/H)'),
+    ('ABUNDF', 'cfg:element_abundances.f', 'Fluorine Abundance (F/H)'),
+    ('TAUUV', None, 'Ratio of tau_UV/tau_V'),
+    ('AVMAX', None, 'Maximum Visual Optical Depth (mag)'),
+    ('TITLE', 'auto', 'Data name'),
+    ('BUNIT', 'auto', 'Data unit'),
+    ('TAUFUVV', None, ''),
+    ('DUST', 'cfg:dust.composition', 'dust model'),
+    ('HEAT', 'cfg:heating.pe_method', 'photoelectric heating'),
+    ('MASS', 'auto', 'clump mass in solar masses'),
+    ('CLUMPY', None, ''),
+    ('DVDOP', 'cfg:physical_params.line_width', 'Doppler line width BETA (km/s)'),
+    ('VERSION', None, ''),
+    ('ORIGIN', 'auto', 'software that wrote the file'),
+    ('BMAJ', None, ''),
+    ('BMIN', None, ''),
+    ('BPA', None, ''),
+    ('MODELTYP', 'auto', 'model output type'),
+    ('CUNIT1', 'auto', 'Units of coordinate increment and value'),
+    ('CUNIT2', 'auto', 'Units of coordinate increment and value'),
+    ('WCSAXES', 'auto', 'Number of coordinate axes'),
+    ('CRPIX1', 'auto', 'Pixel coordinate of reference point'),
+    ('CRPIX2', 'auto', 'Pixel coordinate of reference point'),
+    ('CDELT1', 'auto', 'Coordinate increment at reference point'),
+    ('CDELT2', 'auto', 'Coordinate increment at reference point'),
+    ('CTYPE1', 'auto', 'Coordinate type code'),
+    ('CTYPE2', 'auto', 'Coordinate type code'),
+    ('CRVAL1', 'auto', 'Coordinate value at reference point'),
+    ('CRVAL2', 'auto', 'Coordinate value at reference point'),
+    ('LATPOLE', None, '[deg] Native latitude of celestial pole'),
+    ('MJDREF', None, '[d] MJD of fiducial time'),
+    ('QUANTITY', 'auto', 'PRISMA quantity key'),
+    ('QLABEL', 'auto', 'quantity label'),
+    ('PLANE', 'auto', 'slice plane (x vs y)'),
+    ('SLICEPAR', 'auto', 'parameter held fixed on this slice'),
+    ('SLICEVAL', 'auto', 'value of the fixed parameter'),
+    ('SLICEUNT', 'auto', 'unit of the fixed parameter'),
+    ('INTERP', 'auto', 'resampling of the displayed map'),
+    ('GRIDDIR', 'auto', 'model grid folder'),
+)
+
+_DUST_MODELS = {0: 'MRN, Mathis, Rumpl and Nordsieck, 1977',
+                1: 'WD01, Weingartner & Draine 2001', 2: 'MRN-like'}
+_PE_HEATING = {0: 'Bakes & Tielens 1994', 1: 'Weingartner & Draine 2001',
+               2: 'Draine 1978'}
+
+
+def config_header_defaults(flat: Optional[dict], varying_paths=()) -> Dict[str, Any]:
+    """Grid-config values for the ``cfg:`` cards of ``KOSENS_HEADER_CARDS``.
+
+    ``flat`` is one model's flattened pdr_config; a path listed in
+    ``varying_paths`` differs between models, so its card stays empty.  DUST /
+    HEAT codes become model names; DVDOP is BETA converted cm/s → km/s (empty
+    when negative, i.e. Larson's law).
+    """
+    out = {}
+    varying = set(varying_paths or ())
+    for key, source, _comment in KOSENS_HEADER_CARDS:
+        if not (source or '').startswith('cfg:') or not flat:
+            continue
+        path = source[4:]
+        val = flat.get(path)
+        if path in varying or val is None or isinstance(val, (tuple, list, dict)):
+            continue
+        if key in ('DUST', 'HEAT'):
+            names = _DUST_MODELS if key == 'DUST' else _PE_HEATING
+            try:
+                val = names.get(int(val), str(val))
+            except (TypeError, ValueError):
+                val = str(val)
+        elif key == 'DVDOP':
+            if float(val) < 0:
+                continue
+            val = float(val) / 1e5
+        out[key] = val
+    return out
+
+
+def _axis_wcs(values, log):
+    """``(crval, cdelt)`` if ``values`` (log10 when ``log``) are evenly spaced, else None."""
+    c = np.log10(values) if log else np.asarray(values, dtype=float)
+    if c.size == 1:
+        return float(c[0]), 1.0
+    d = np.diff(c)
+    if not np.all(np.isfinite(c)) or not np.allclose(d, d[0], rtol=1e-6, atol=0.0):
+        return None
+    return float(c[0]), float(d[0])
+
+
+def slice_axis_cards(x, y, *, x_name, y_name, x_unit='', y_unit='',
+                     x_log=False, y_log=False) -> Dict[str, Any]:
+    """KoSens-style axis cards: ``CTYPEi = log(<name>)`` on log axes, ``CUNITi`` the unit.
+
+    CRPIX/CRVAL/CDELT are written only for an axis that is evenly spaced (in
+    log10 for log axes); otherwise only the ``XAXIS``/``YAXIS`` tables hold it.
+    """
+    cards = {'WCSAXES': 2}
+    for i, (vals, name, unit, log) in enumerate(
+            ((x, x_name, x_unit, x_log), (y, y_name, y_unit, y_log)), 1):
+        cards[f'CTYPE{i}'] = f'log({_fits_ascii(name)})' if log else _fits_ascii(name)
+        cards[f'CUNIT{i}'] = _fits_ascii(unit)
+        wcs = _axis_wcs(np.asarray(vals, dtype=float), log)
+        if wcs is not None:
+            cards[f'CRPIX{i}'] = 1.0
+            cards[f'CRVAL{i}'], cards[f'CDELT{i}'] = wcs
+    return cards
+
+
+def parse_card_value(text):
+    """User-typed header value → bool / int / float / str (``''`` → None)."""
+    s = str(text).strip()
+    if not s:
+        return None
+    if s.upper() in ('T', 'TRUE'):
+        return True
+    if s.upper() in ('F', 'FALSE'):
+        return False
+    for cast in (int, float):
+        try:
+            return cast(s)
+        except ValueError:
+            pass
+    return s.strip('\'"')
+
+
+def resolve_header_cards(rows, auto: Dict[str, Any]):
+    """``[(key, value, comment)]`` for one file from the header-card table rows.
+
+    Per row: a typed ``value`` wins; else the per-slice ``auto`` value for an
+    auto row; else the row's ``default`` (grid config); else the card is written
+    empty.  A deleted row is not written.
+    """
+    out = []
+    for row in rows or ():
+        key = str(row.get('key') or '').strip().upper()
+        if not key:
+            continue
+        typed = parse_card_value(row.get('value', ''))
+        if typed is not None:
+            val = typed
+        elif row.get('auto'):
+            val = auto.get(key)
+        else:
+            val = parse_card_value(row.get('default', ''))
+        out.append((key, val, str(row.get('comment') or '')))
+    return out
+
+
+def write_slice_fits(path: str, Z, x, y, cards, overlay=None) -> str:
+    """Write one 2-D grid slice map ``Z[iy, ix]`` (as shown on the Grids tab) to FITS.
+
+    Primary HDU: ``Z`` in physical (linear) units as float64, so tiny abundances
+    (≪ 1e-38, below float32 range) are kept; NaN = no model.  FITS axis 1 = x,
+    axis 2 = y.  ``cards`` = ``[(key, value, comment)]`` in order (see
+    ``resolve_header_cards``); ``None`` writes an empty card.  The exact axis
+    values are stored in the ``XAXIS`` / ``YAXIS`` table extensions (column
+    ``VALUE``); ``overlay`` (same shape, e.g. the attenuated grid) goes in an
+    ``OVERLAY`` image extension.  DATASUM / CHECKSUM are computed on write.
+    """
+    hdr = fits.Header()
+    for key, val, comment in cards:
+        val = _fits_ascii(val) if isinstance(val, str) else val
+        card = fits.Card(key, val, _fits_ascii(comment))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            card.image  # noqa: B018 — formatting warns when the comment cannot fit
+        if any('comment will be truncated' in str(w.message) for w in caught):
+            card = fits.Card(key, val)  # long value (e.g. GRIDDIR): keep it, drop the comment
+        hdr.append(card, end=True)
+    hdus = [fits.PrimaryHDU(np.asarray(Z, dtype=np.float64), header=hdr)]
+    if overlay is not None:
+        hdus.append(fits.ImageHDU(np.asarray(overlay, dtype=np.float64), name='OVERLAY'))
+    for name, vals, unit in (('XAXIS', x, hdr.get('CUNIT1', '')),
+                             ('YAXIS', y, hdr.get('CUNIT2', ''))):
+        col = fits.Column(name='VALUE', format='D', unit=str(unit or '') or None,
+                          array=np.asarray(vals, dtype=np.float64))
+        hdus.append(fits.BinTableHDU.from_columns([col], name=name))
+    fits.HDUList(hdus).writeto(path, overwrite=True, checksum=True)
     return path
 
 

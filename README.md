@@ -96,6 +96,26 @@ if it is among the N largest in at least one plotted model). The **share bars**
 below give each channel's % of the total heating / cooling, with the attenuated
 overlay grid hatched next to the main grid at every x value.
 
+**Grids → Maps → Export FITS** writes every slice map on screen (the three main
+panels and each extra-quantity row, at their current slider positions and with
+the current interpolation) to one FITS file per panel in the chosen folder
+(default `./grid_slices_fits`). The image holds the physical values (linear, not
+the log colour scale) as float64 with NaN where no model exists; FITS axis 1/2
+are the panel's x/y. The header uses the KoSens `FITS_HEADER` card set and order
+(AUTHOR, DATE, DATAMIN/MAX, ABUND*, TAUUV, AVMAX, TITLE, BUNIT, DUST, HEAT, MASS,
+DVDOP, …, axis cards), followed by the slice details (`QUANTITY`, `PLANE`,
+`SLICEPAR`, `SLICEVAL`, `SLICEUNT`, `INTERP`, `GRIDDIR`); DATASUM/CHECKSUM are
+real checksums. Cards are filled in this order: a value typed in the
+**FITS header cards** table (every card is editable, rows can be deleted or
+added) → a value computed per slice (date, data range, title/unit, clump mass,
+axes) → the grid's `pdr_config` (abundances, metallicity, dust model,
+photo-electric heating, DVDOP = Doppler width BETA in km/s), only when every
+model shares it → otherwise the card is written empty. KoSens' fixed constants
+are not copied. Axes follow KoSens: `CTYPEi = log(<parameter>)` on log axes,
+`CUNITi` the unit, and CRPIX/CRVAL/CDELT on log10(parameter) when the axis is
+evenly spaced; the exact axis values are always in the `XAXIS` / `YAXIS` table
+extensions. With an overlay grid loaded its slice is in the `OVERLAY` extension.
+
 **Grids → Ices** (grids with grain-surface `J…` species) shows the ice composition
 of every slice plane at the current Maps slider position. Each ice's share of the
 total ice is the number fraction f_i = X_i / Σ_J X_J of clump-integrated
@@ -321,6 +341,18 @@ Controls match the slice tabs (interpolation method, grid size, axis limits) plu
 **flux scale**, and **colormap** (default Magma). Error panel uses `RdYlGn_r`
 (green = low error, red = high).
 
+## Grid trends
+
+**Grids → Trends** plots one grid quantity against a varying parameter (**x axis**,
+χ by default), one line per value of a second one (**One line per**, n_H by
+default); other parameters stay at the slider values. Quantities are the contour
+diagnostics, X(species), N(species) and the column-averaged abundance
+
+⟨x(X)⟩ = N(X) / N_H,  N_H = N(H) + 2 N(H₂) + N(H⁺)
+
+from the KoSens integrated columns (`cd_*`) of each model. The y axis is
+logarithmic, so values ≤ 0 are not drawn.
+
 ## Formation / destruction reactions (chemistry grid)
 
 The per-model `pdrgrid` HDF5 files do **not** contain reaction rates — those live
@@ -347,6 +379,50 @@ destruction reactions). A copy of the grid sliders sits above the network, synce
 with the main ones, so the model can be changed without scrolling up;
 **Upstream / Downstream depth**, **Max nodes** and **Branches / species** set the
 extent of the graph.
+
+### Reaction shares across the grid
+
+Below the tables, **Reaction shares across the grid** shows which reactions dominate
+in which regime, built like the normalized heating / cooling figure of the Thermal
+tab. For every chemistry model along the **x axis** parameter (ζ by default), one
+panel per selected **Panel value** (n_H by default), all other parameters at the
+slider values, each reaction's fractional contribution
+
+f_j = ∫ 4π r² R_j dr / ∫ 4π r² R_tot dr  (Σ_j f_j = 1; |R| over A_V without a structure grid)
+
+is stacked: formation 0 → +1, destruction 0 → −1. A reaction is drawn when it is
+among the top N (**Top reactions / depth point**) of at least one shown model; grey
+**Other** is the rest of each model's total, so every stack closes at ±1. Only
+chemistry models whose tokens match the sliders exactly are used.
+
+**Group by → Partner** sums the shares of the reactions with the same partner: for
+destruction the other reactant (e⁻, hν, CR, CO, O, T-des, …, so all H₃⁺ + e⁻
+branches count as e⁻), for formation the reactant set (H₂⁺ + H₂). Top N and
+**Other** then apply to the partners. Most top channels are single reactions
+already, so Partner mainly merges branches (e.g. H₃⁺ + e⁻ → H₂ + H and → 3H).
+**Group by → Process type** sums by process instead, decided on the reactants in
+this order: cosmic rays (CRP, CR, CR-induced photons), photo (hν), grain surface /
+desorption / freeze-out (GRAIN, `*-DES`, J-species), e⁻ recombination, ion–neutral
+(any charged reactant), neutral–neutral; this collapses hundreds of reactions into
+≤ 7 layers. **Style → Lines** draws each share (and
+Other) as its own line with markers, formation up and destruction down, instead of
+stacking them; a panel with a single model then still shows its point.
+
+### Model family profiles
+
+**Model family profiles** follows every chemistry model along one parameter
+(**Models along**, χ by default; other parameters at the slider values; one colour
+per model on a Plasma scale) in depth, A_V from the surface:
+
+1. **Context panel**: f_H₂ = 2 n(H₂)/n_H, or x(any chemistry species).
+2. **Local share** of the formation or destruction rate of the selected species in
+   each depth cell, s_j(A_V) = |R_j(A_V)| / Σ_i |R_i(A_V)|, for the top N reactions
+   (largest integrated share f_j above in any model of the family); line style =
+   reaction.
+3. **x(species)** = n(species)/n_H (log axis).
+
+n and n_H come from the chemistry file (`Densities <species>`, `protdens`), so the
+figure also works on a chemistry-only grid.
 
 ### Reaction selection (same union as `top_reactions_plot`)
 
@@ -431,6 +507,12 @@ attenuated counterpart of each model (different `AA` tag) lines up automatically
 The same matching applies to chemistry grids and line-intensity directories. On slice
 tabs, overlays additionally enable the triple-panel x-shift view described above.
 
+A chemistry file whose filename tokens do not match a model of the HDF5 grid is paired
+by its embedded physical parameters (n_H, χ, Z, ζ, compared to 1 part in 10⁵).
+Chemistry HDF5 files carry no clump mass, so mass is left out of that comparison and
+only a unique match is used: a grid with one mass always pairs; models that differ
+only in mass get no chemistry file rather than a wrong one.
+
 > The overlay assumes the same chemical network / species ordering as
 > the main grid (true for an attenuated version of the same grid).
 
@@ -495,8 +577,9 @@ terminal to press Ctrl+C in), a fallback PRISMA quits by itself about 3 minutes
 after its browser tab is closed.
 
 On the **Load** tab, click **Browse** to
-open a system file window and pick any model file in the grid folder (the
-folder path is filled in automatically), or paste a path and click
+open a system folder window: click the grid folder once and press *Select*
+(no need to open it, so folders with thousands of models do not have to be
+listed), or paste a path (a folder or a single `.hdf5` model) and click
 **Load grid** (tick *recursive* to walk sub-folders).
 
 To update, run `git pull` and re-run the `pip install --upgrade` line, so new
@@ -558,6 +641,7 @@ and publish. Drafts and pre-releases do not trigger the badge.
 | `--debug` | off | Dash debug / hot-reload |
 | `--browser` | off | browser tab instead of the app window |
 | `--install` | off | add PRISMA to the Linux applications menu, then exit |
+| `--load-workers` | `4` | processes reading model HDF5 files in parallel on a tab's first pass over the grid (`1` = sequential; Linux only, capped at the CPU count) |
 
 ## Code layout
 

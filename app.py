@@ -41,12 +41,16 @@ Usage:
 """
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 import functools
+import multiprocessing as mp
 from fractions import Fraction
 import os
 import glob
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -58,7 +62,7 @@ from scipy.integrate import cumulative_trapezoid
 import h5py
 
 import dash
-from dash import dcc, html, Input, Output, State, ALL, MATCH
+from dash import dcc, html, dash_table, Input, Output, State, ALL, MATCH
 from dash.exceptions import PreventUpdate
 
 # Enlarge every dropdown's open menu so more species/options are visible at once
@@ -74,6 +78,7 @@ def _TallDropdown(*args, **kwargs):
 
 
 dcc.Dropdown = _TallDropdown
+from plotly.colors import qualitative as pcq, sample_colorscale
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
@@ -146,6 +151,9 @@ parser.add_argument('--browser', action='store_true',
                     help='serve to a browser tab instead of the PRISMA app window')
 parser.add_argument('--install', action='store_true',
                     help='add PRISMA (with its icon) to the Linux applications menu and exit')
+parser.add_argument('--load-workers', default=4, type=int,
+                    help='processes reading model HDF5 files in parallel (1 = sequential; '
+                         'Linux only)')
 args, _ = parser.parse_known_args()
 
 if args.install and __name__ == '__main__':
@@ -1266,16 +1274,38 @@ def _chem_phys_signature(phys):
     return tuple(sig)
 
 
+def _chem_phys_match(a, b):
+    """Same model by (n_H, M, χ, Z, ζ), compared relatively (ζ ~ 1e-17 rounds to 0).
+
+    Chemistry HDF5 files carry no clump mass (no ``cmass`` field, none in their
+    ``pdr_config.json``), so mass is compared only when both sides have it.
+    """
+    for key in ('density', 'mass', 'fuv', 'metal', 'crir'):
+        va, vb = a.get(key), b.get(key)
+        if va is None or vb is None:
+            if key == 'mass':
+                continue
+            return False
+        try:
+            if not np.isclose(float(va), float(vb), rtol=1e-5, atol=0.0):
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
 def _chem_path_for_phys(store, phys):
-    """Chemistry file whose embedded physical parameters match ``phys``."""
-    sig = _chem_phys_signature(phys)
-    if sig is None or not store:
+    """Chemistry file whose embedded physical parameters match ``phys``.
+
+    Only a unique match is returned: without mass in the chemistry files, two
+    models that differ only in mass cannot be told apart and get no file.
+    """
+    if not phys or not store:
         return None
-    for path in set((store.get('files') or {}).values()):
-        pphys = (store.get('phys_by_path') or {}).get(path)
-        if _chem_phys_signature(pphys) == sig:
-            return path
-    return None
+    by_path = store.get('phys_by_path') or {}
+    hits = [p for p in set((store.get('files') or {}).values())
+            if by_path.get(p) and _chem_phys_match(phys, by_path[p])]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _build_chem_overlay_map(primary, overlay):
@@ -2389,8 +2419,19 @@ def get_model(filepath):
     """Load (and cache) the depth profiles needed for plotting one model."""
     if filepath in _profile_cache:
         return _profile_cache[filepath]
+    model = _read_profiles(filepath, _field_map)
+    _profile_cache[filepath] = model
+    return model
+
+
+def _read_profiles(filepath, fallback_fmap):
+    """Read one model's depth profiles (uncached; also runs in the reader pool).
+
+    ``fallback_fmap`` is passed explicitly because pool workers hold a stale copy
+    of the grid-wide ``_field_map`` from the moment they were forked.
+    """
     with h5py.File(filepath, 'r') as hf:
-        fmap = _hdf5_wanted_field_map(hf, _PROFILE_FIELD_KEYS) or _field_map
+        fmap = _hdf5_wanted_field_map(hf, _PROFILE_FIELD_KEYS) or fallback_fmap
         nH = _read_field(hf, KEY_NH, fmap)
         dens = _read_optional(hf, DENS_PATH)
         rel = _read_optional(hf, RELDENS_PATH)
@@ -2415,8 +2456,79 @@ def get_model(filepath):
             heat   = _read_optional(hf, HEATING_PATH),
             cool   = _read_optional(hf, COOLING_PATH),
         )
-    _profile_cache[filepath] = model
     return model
+
+
+# --- Parallel model reading ------------------------------------------------------
+# h5py serialises all reads in one process behind a global lock, so threads cannot
+# speed up a pass over many files; separate processes can.  The pool is forked once
+# at startup (``_start_load_pool``), before Dash threads or open HDF5 files exist,
+# which is what makes fork safe here.  Spawn would re-import app.py (~7 s) in every
+# worker, so other platforms keep sequential reading.
+_LOAD_POOL = None
+_PARALLEL_MIN = 8  # ponytail: fixed cut-off; below it pool overhead beats the gain
+
+
+def _load_worker_init():
+    """Reader-pool worker setup: ignore Ctrl+C, exit when PRISMA itself exits."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    parent = os.getppid()
+
+    def _watch_parent():
+        # PRISMA quits with os._exit(), which never shuts the pool down.
+        while os.getppid() == parent:
+            time.sleep(2)
+        os._exit(0)
+
+    threading.Thread(target=_watch_parent, daemon=True).start()
+
+
+def _start_load_pool(n_workers):
+    """Fork ``n_workers`` reader processes (Linux; no-op elsewhere or for n < 2)."""
+    global _LOAD_POOL
+    n_workers = min(int(n_workers), os.cpu_count() or 1)
+    if n_workers < 2 or not sys.platform.startswith('linux'):
+        return
+    try:
+        pool = ProcessPoolExecutor(
+            n_workers, mp_context=mp.get_context('fork'), initializer=_load_worker_init)
+        pool.submit(int).result()  # with fork, the first task starts every worker
+    except (OSError, BrokenProcessPool) as exc:
+        print(f'Parallel model loading unavailable, reading sequentially: {exc}')
+        return
+    _LOAD_POOL = pool
+
+
+def preload_models(paths):
+    """Fill ``_profile_cache`` for ``paths`` in parallel; results equal ``get_model``.
+
+    Only a cache warm-up: a file that fails here is left uncached, so the caller's
+    own ``get_model`` re-reads it and raises exactly as before.
+    """
+    global _LOAD_POOL
+    # Snapshot the globals: other callbacks may reset the pool or, via
+    # scan_directory, swap in a new cache while this one is running.
+    pool, fmap, cache = _LOAD_POOL, _field_map, _profile_cache
+    todo = list(dict.fromkeys(p for p in paths if p and p not in cache))
+    if pool is None or len(todo) < _PARALLEL_MIN:
+        return
+    n_failed = 0
+    try:
+        futures = [(p, pool.submit(_read_profiles, p, fmap)) for p in todo]
+        for i, (path, fut) in enumerate(futures):
+            futures[i] = None  # drop the reference so results are not held twice
+            try:
+                cache[path] = fut.result()
+            except BrokenProcessPool:
+                raise
+            except Exception:  # noqa: BLE001 — get_model re-reads and raises it
+                n_failed += 1
+        if n_failed:
+            print(f'Parallel load: {n_failed}/{len(todo)} files failed; '
+                  'reading them sequentially')
+    except BrokenProcessPool as exc:
+        print(f'Parallel model loading stopped, reading sequentially: {exc}')
+        _LOAD_POOL = None
 
 
 def species_abundance(model, name, yscale):
@@ -2917,6 +3029,10 @@ def _grid_heat_cool_dataframes(values, overlay=False, y_param='density', x_param
     heat_acc[_GAS_GRAIN_HEAT_LABEL] = []
     cool_acc = {lbl: [] for lbl, _ in _cool_components}
 
+    n_fixed = len(fixed) - int(bool(overlay))
+    preload_models((_overlay_path_for_tokens(t) if overlay else p)
+                   for t, p in _grid['files'].items()
+                   if not any(t[i] != tok for i, tok in fixed[:n_fixed]))
     for tokens, path in _grid['files'].items():
         if any(tokens[i] != tok for i, tok in fixed[:len(fixed) - int(bool(overlay))]):
             continue
@@ -3021,8 +3137,12 @@ def _apply_crir_layout(fig, theme, height, title='', legends='single'):
                   bordercolor=t['legend_border'], font=ps.legend_font(t['font']),
                   orientation='v', itemsizing='constant', itemwidth=36)
     if legends == 'heat_cool':
-        # Heating grows down from the top, cooling grows up from the bottom
-        # so the two boxes stay separated even with many channels.
+        # Heating grows down from the top, cooling grows up from the bottom; the
+        # figure must be tall enough for both, or the cooling box covers heating rows.
+        # ponytail: ~29 px per legend row at the theme legend font.
+        rows = len({(tr.legend or 'legend', tr.name) for tr in fig.data
+                    if tr.showlegend is not False and tr.name})
+        fig.update_layout(height=max(height, 29 * rows + 250))
         fig.update_layout(
             showlegend=True,
             legend=dict(**common, title_text='<b>Heating</b>',
@@ -3247,6 +3367,14 @@ def fig_rate_regime_boundary(data, label_1, label_2, kind='heat', data_atten=Non
                               title=title)
 
 
+def _legend_box(fig, name, color, group, legend='legend'):
+    """Legend-only filled square for a stacked-area layer (click toggles ``group``)."""
+    fig.add_trace(go.Scatter(
+        x=[None], y=[None], mode='markers', name=name, legend=legend, legendgroup=group,
+        marker=dict(symbol='square', size=13, color=color,
+                    line=dict(color='#1f1f1f', width=0.6))))
+
+
 def _empty_panel_note(fig, row, col, text='No models'):
     fig.add_annotation(text=text, showarrow=False, xref='x domain', yref='y domain',
                        x=0.5, y=0.5, row=row, col=col)
@@ -3265,6 +3393,7 @@ def fig_heating_contributions_vs_crir(data, densities, threshold=0.01, theme='li
     heat_cols = list(data['heat'].keys())
     cool_cols = list(data['cool'].keys())
     seen = set()
+    boxes = []  # legend squares, added after every fill (tonexty fills to the previous trace)
     for ci, n_val in enumerate(dens_list, start=1):
         order, x = _select_panel(data, n_val)
         if order is None:
@@ -3286,13 +3415,14 @@ def fig_heating_contributions_vs_crir(data, densities, threshold=0.01, theme='li
                     continue
                 cum = cum + sign * frac
                 key = prefix + c
-                show = key not in seen
+                if key not in seen:
+                    boxes.append((name_dict.get(c, c), color_fn(c, i), key, legend_id))
                 seen.add(key)
                 fig.add_trace(go.Scatter(
                     x=x, y=cum.copy(), mode='lines',
                     line=dict(width=0.55, color='#1f1f1f'),
                     fill='tonexty', fillcolor=color_fn(c, i),
-                    name=name_dict.get(c, c), legendgroup=key, showlegend=show,
+                    name=name_dict.get(c, c), legendgroup=key, showlegend=False,
                     legend=legend_id, customdata=frac,
                     hovertemplate=name_dict.get(c, c) + ': %{customdata:.2f}<extra></extra>'),
                     row=1, col=ci)
@@ -3302,10 +3432,337 @@ def fig_heating_contributions_vs_crir(data, densities, threshold=0.01, theme='li
         fig.add_hline(y=0.0, line=dict(color=t['axis_line'], width=1.2), row=1, col=ci)
         fig.update_yaxes(range=[-1.05, 1.05], row=1, col=ci)
         fig.update_xaxes(title_text=_hc_x_title(data), row=1, col=ci)
+    for box in boxes:
+        _legend_box(fig, *box)
     fig.update_yaxes(title_text='Normalized contribution (heat +, cool \u2212)', row=1, col=1)
     return _apply_crir_layout(fig, theme, height=640, legends='heat_cool',
                               title='Normalized heating / cooling contributions vs '
                               + _hc_sym(data['x_key']))
+
+
+def _grid_model_triples(base, free):
+    """``(tokens, chem_path, struct_path)`` of every chemistry model whose tokens match
+    ``base`` outside the ``free`` parameter keys.
+
+    With an HDF5 structure grid each model's chemistry file is found like ``chem_file``
+    (exact tokens, else embedded physical parameters: chem filenames can drop axes);
+    ``struct_path`` is None on a chemistry-only grid.  Models without chemistry are skipped.
+    """
+    free_idx = {_PARAM_IDX[k] for k in free}
+    fixed = [(i, base[i]) for i in range(N_PARAMS) if i not in free_idx]
+    if _grid_has_hdf5():
+        phys = _grid.get('phys_by_path') or {}
+        triples = [(t, _chem_path_for_store(_chem, t)
+                    or _chem_path_for_phys(_chem, phys.get(s)), s)
+                   for t, s in (_grid.get('files') or {}).items()]
+    else:
+        triples = [(t, p, None) for t, p in (_chem.get('files') or {}).items()]
+    return [(t, p, s) for t, p, s in triples
+            if p and not any(t[i] != tok for i, tok in fixed)]
+
+
+def _seq_colours(n, theme='light'):
+    """``n`` colours along Plasma, without the end that vanishes on the background
+    (yellow on white, dark blue on black)."""
+    lo, hi = (0.0, 0.85) if _parse_plot_theme(theme) == 'light' else (0.2, 1.0)
+    return sample_colorscale('Plasma', list(np.linspace(lo, hi, n)) if n > 1 else [lo])
+
+
+def _chem_abundance(path, species, n_h):
+    """x(species) = n(species)/n_H per depth from the chemistry file's ``Densities`` set."""
+    try:
+        with h5py.File(path, 'r') as hf:
+            dpath = f'{CHEM_GROUP}/{species}/Densities {species}'
+            if dpath not in hf:
+                return None
+            n = np.asarray(hf[dpath][:], dtype=float).ravel()
+    except OSError:
+        return None
+    if n_h is None or np.size(n_h) != n.size:
+        return None
+    return n / np.asarray(n_h, dtype=float)
+
+
+def _family_profiles(values, vary, species, mode, top_k=3, context='fH2'):
+    """Depth profiles of the models along ``vary`` (H3+ report Fig. 5, any species).
+
+    Other parameters are held at the slider tokens.  Per model:
+      * ``x``: x(species) = n/n_H vs A_V (chemistry ``Densities`` / ``protdens``);
+      * ``ctx``: f_H2 = 2 n(H2)/n_H (``context='fH2'``) or x(context species);
+      * ``local[label]``: local share of the ``mode`` rate in each depth cell,
+            s_j(A_V) = |R_j(A_V)| / Σ_i |R_i(A_V)|     (NaN where Σ_i |R_i| = 0).
+    The ``top_k`` reactions are those with the largest integrated share
+    (``compute_reaction_contributions``, as the grid-share figure) in any model.
+    Returns ``dict(models=[...], shown=[labels], vary=vary, fixed=[(key, value)])``.
+    """
+    if not _chem or not species:
+        return None
+    base = _tokens_from_values(values)
+    if base is None:
+        return None
+    vdef = _param_def(vary)
+    models, best = [], {}
+    for tokens, path, struct in _grid_model_triples(base, (vary,)):
+        data = get_reaction_data(path, species, mode, cache=False)
+        if data is None:
+            continue
+        chem = get_chem_model(path) or {}
+        smod = (get_model(struct) if struct else None) or {}
+        n_h = chem.get('nH', smod.get('nH'))
+        mat = np.abs(np.asarray(data['matrix'], dtype=float))
+        tot = mat.sum(axis=1)
+        with np.errstate(invalid='ignore', divide='ignore'):
+            local = np.where(tot[:, None] > 0, mat / tot[:, None], np.nan)
+        base_model = smod or chem
+        stats = compute_reaction_contributions(
+            data['matrix'], {**base_model, 'av': base_model.get('av', data['av'])}, species)
+        for j, st in stats.items():
+            f = st.get('fraction_pct', np.nan)
+            if np.isfinite(f):
+                lab = data['labels'][j]
+                best[lab] = max(best.get(lab, 0.0), f)
+        if context == 'fH2':
+            ctx = _chem_abundance(path, 'H2', n_h)
+            ctx = None if ctx is None else 2.0 * ctx
+        else:
+            ctx = _chem_abundance(path, context, n_h)
+        models.append(dict(value=float(np.log10(vdef['decode'](tokens[_PARAM_IDX[vary]]))),
+                           av=data['av'], x=_chem_abundance(path, species, n_h), ctx=ctx,
+                           local={lab: local[:, j] for j, lab in enumerate(data['labels'])}))
+    if not models:
+        return None
+    models.sort(key=lambda m: m['value'])
+    shown = sorted(best, key=best.get, reverse=True)[:max(1, int(top_k))]
+    fixed = [(p['key'], p['decode'](base[i])) for i, p in enumerate(PARAM_DEFS)
+             if p['key'] != vary
+             and len(((_grid or {}).get('axis_tokens') or {}).get(p['key'], [])) > 1]
+    return dict(models=models, shown=shown, vary=vary, fixed=fixed)
+
+
+_FAMILY_DASHES = ('solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot')
+
+
+def fig_family_profiles(fam, species, mode, context='fH2', theme='light'):
+    """Three-panel depth profiles of a model family (``_family_profiles`` data).
+
+    Colour = model (sequential over the varying parameter); in the middle panel the
+    line style = reaction (solid, dashed, dotted, …; markers from the 7th on).
+    """
+    if not fam:
+        return placeholder_fig('No chemistry models for the current slider selection',
+                               theme=theme)
+    t = _theme_colors(theme)
+    ctx_title = ('f<sub>H₂</sub> = 2n(H₂)/n<sub>H</sub>' if context == 'fH2'
+                 else f'x({format_species_html(context)})')
+    verb = 'destruction' if mode == 'destruction' else 'formation'
+    fig = make_subplots(rows=1, cols=3, horizontal_spacing=0.08, subplot_titles=[
+        ctx_title, f'{format_species_html(species)} {verb}: local share',
+        f'x({format_species_html(species)})'])
+    sym = _hc_sym(fam['vary'])
+    for m, c in zip(fam['models'], _seq_colours(len(fam['models']), theme)):
+        name = f'log₁₀({sym}) = {m["value"]:.2f}'
+        grp = f'm{m["value"]}'
+        for col, y in ((1, m['ctx']), (3, m['x'])):
+            if y is not None:
+                fig.add_trace(go.Scatter(
+                    x=m['av'], y=y, mode='lines', line=dict(color=c, width=2), name=name,
+                    legendgroup=grp, showlegend=col == 3, legend='legend',
+                    hovertemplate=f'{name}<br>A_V=%{{x:.3g}}<br>%{{y:.3g}}<extra></extra>'),
+                    row=1, col=col)
+        for k, lab in enumerate(fam['shown']):
+            y = m['local'].get(lab)
+            if y is None:
+                continue
+            fig.add_trace(go.Scatter(
+                x=m['av'], y=y, mode='lines+markers' if k >= len(_FAMILY_DASHES) else 'lines',
+                line=dict(color=c, width=1.8, dash=_FAMILY_DASHES[k % len(_FAMILY_DASHES)]),
+                marker=dict(symbol=k, size=6, maxdisplayed=12), legendgroup=grp,
+                showlegend=False, name=name,
+                hovertemplate=(f'{lab}<br>{name}<br>A_V=%{{x:.3g}}<br>share=%{{y:.3f}}'
+                               '<extra></extra>')), row=1, col=2)
+    for k, lab in enumerate(fam['shown']):  # line-style key, in the second legend
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], name=lab, legend='legend2',
+            mode='lines+markers' if k >= len(_FAMILY_DASHES) else 'lines',
+            line=dict(color=t['font'], width=1.8,
+                      dash=_FAMILY_DASHES[k % len(_FAMILY_DASHES)]),
+            marker=dict(symbol=k, size=6, color=t['font'])))
+    fig.update_xaxes(title_text='A<sub>V</sub> from surface (mag)')
+    fig.update_yaxes(range=[-0.03, 1.03], row=1, col=2)
+    fig.update_yaxes(type='log', exponentformat='power', row=1, col=3)
+    if context != 'fH2':
+        fig.update_yaxes(type='log', exponentformat='power', row=1, col=1)
+    fixed = ', '.join(f'{_hc_sym(k)} = {v:.3g}' for k, v in fam['fixed'])
+    fig = _apply_crir_layout(fig, theme, height=520, legends='heat_cool',
+                             title=f'{format_species_html(species)} along {sym}'
+                             + (f'  ({fixed})' if fixed else ''))
+    fig.update_layout(legend_title_text='<b>Models</b>',
+                      legend2_title_text='<b>Reactions</b>')
+    return fig
+
+
+def _grid_reaction_shares(values, species, mode, y_param='density', x_param='crir'):
+    """Integrated share of every ``mode`` reaction of ``species`` per chemistry model.
+
+    The (``y_param``, ``x_param``) subgrid varies (of the HDF5 structure grid when
+    loaded, each model paired with its chemistry file as ``chem_file`` does; else of
+    the chemistry grid); every other parameter is held at the current slider
+    tokens.  Per model the share is the KoSens ``fractional_contribution``
+    of ``compute_reaction_contributions``:
+        f_j = ∫ 4π r² R_j dr / ∫ 4π r² R_tot dr      (R in cm⁻³ s⁻¹; Σ_j f_j = 1)
+    with the structure model when the HDF5 grid has it, else |R| integrated over A_V.
+    A reaction with zero rate in a model has f_j = 0 there.
+
+    Returns ``dict(x, y, x_key, y_key, shares={label: f_j per model})`` (``x`` /
+    ``y`` log10 of the physical values, like ``_grid_heat_cool_dataframes``), or None.
+    """
+    if not _chem or not species:
+        return None
+    base = _tokens_from_values(values)
+    if base is None:
+        return None
+    idx_y, idx_x = _PARAM_IDX[y_param], _PARAM_IDX[x_param]
+    fixed = tuple((i, base[i]) for i in range(N_PARAMS) if i not in (idx_y, idx_x))
+    key = ('grid-share', species, mode, y_param, x_param, fixed,
+           _grid.get('directory') if _grid_has_hdf5() else None)
+    if key in _reaction_cache:  # reset with the chemistry grid on every reload
+        return _reaction_cache[key]
+    y_def, x_def = PARAM_DEFS[idx_y], PARAM_DEFS[idx_x]
+    xs, ys, per_model = [], [], []
+    for tokens, path, struct in _grid_model_triples(base, (y_param, x_param)):
+        data = get_reaction_data(path, species, mode, cache=False)
+        if data is None:
+            continue
+        model = (get_model(struct) if struct else None) or get_chem_model(path) or {}
+        model = {**model, 'av': model.get('av', data['av'])}
+        stats = compute_reaction_contributions(data['matrix'], model, species)
+        labels = data['labels']
+        per_model.append({labels[j]: st['fraction_pct'] / 100.0 for j, st in stats.items()
+                          if np.isfinite(st.get('fraction_pct', np.nan))})
+        ys.append(float(np.log10(y_def['decode'](tokens[idx_y]))))
+        xs.append(float(np.log10(x_def['decode'](tokens[idx_x]))))
+    if not per_model:
+        return None
+    names = sorted({lab for d in per_model for lab in d})
+    result = dict(x=np.asarray(xs), y=np.asarray(ys), x_key=x_param, y_key=y_param,
+                  shares={lab: np.array([d.get(lab, 0.0) for d in per_model]) for lab in names})
+    _reaction_cache[key] = result
+    return result
+
+
+def _group_shares(data, species, mode, by='partner'):
+    """``_grid_reaction_shares`` data with shares summed per group.
+
+    ``by='partner'``: ``chem_network.reaction_partner`` (H3+ report Fig. 7);
+    ``by='process'``: ``chem_network.reaction_process`` (photo, CR, grain, e⁻
+    recombination, ion–neutral, neutral–neutral).  Shares add, so every model
+    still sums to 1.
+    """
+    if not data:
+        return data
+    grouped = {}
+    for lab, arr in data['shares'].items():
+        key = (chem_network.reaction_process(lab) if by == 'process'
+               else chem_network.reaction_partner(lab, species, mode))
+        grouped[key] = grouped.get(key, 0.0) + np.asarray(arr, dtype=float)
+    return {**data, 'shares': grouped}
+
+
+def fig_reaction_shares_vs_param(form, destr, panels, species, top_n=3, theme='light',
+                                 style='area'):
+    """Normalized reaction shares vs x, one panel per value of the panel parameter.
+
+    Reaction analogue of ``fig_heating_contributions_vs_crir``: formation shares
+    stack 0 → +1, destruction 0 → −1 (``_grid_reaction_shares`` data).  A reaction
+    is drawn when it is among the ``top_n`` largest shares in at least one model of
+    the shown panels; the rest of each model's total is the grey "Other" layer, so
+    every stack reaches ±1 and nothing is hidden.  ``style='lines'`` draws each share
+    (and "Other") as its own line with markers instead of stacking them.
+    """
+    vals = [float(v) for v in (panels or [])]
+    ref = form or destr
+    if not vals or not ref:
+        return placeholder_fig('Select at least one panel value', theme=theme)
+    t = _theme_colors(theme)
+    fig = make_subplots(rows=1, cols=len(vals), shared_yaxes=True,
+                        subplot_titles=_hc_panel_titles(ref, vals), horizontal_spacing=0.05)
+    shown = {}
+    for kind, data in (('form', form), ('destr', destr)):
+        if not data:
+            continue
+        rows = np.concatenate([o for o in (_select_panel(data, v)[0] for v in vals)
+                               if o is not None] or [np.array([], dtype=int)])
+        shown[kind] = _top_n_rate_channels(data['shares'], list(data['shares']), rows,
+                                           top_n, 0.0)
+    # One colour per reaction label, shared by formation and destruction; the
+    # 20-colour palette is extended so >20 reactions do not repeat a colour.
+    def _visible(c):  # near-black / near-white fills vanish in the dark / light theme
+        r, g, b = (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return 0.12 < 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.9
+
+    palette = [c for c in dict.fromkeys(
+        c.lower() for c in _DISTINCT_PALETTE + pcq.Dark24 + pcq.Light24) if _visible(c)]
+    colour = {lab: palette[i % len(palette)]
+              for i, lab in enumerate(dict.fromkeys(shown.get('form', [])
+                                                     + shown.get('destr', [])))}
+    seen = set()
+    boxes = []  # legend squares, added after every fill (tonexty fills to the previous trace)
+    for ci, v in enumerate(vals, start=1):
+        for kind, data, sign, legend in (('form', form, 1.0, 'legend'),
+                                         ('destr', destr, -1.0, 'legend2')):
+            if not data:
+                continue
+            order, x = _select_panel(data, v)
+            if order is None:
+                continue
+            lines = style == 'lines'
+            if not lines:
+                fig.add_trace(go.Scatter(x=x, y=np.zeros(len(x)), mode='lines',
+                                         line=dict(width=0), hoverinfo='skip',
+                                         showlegend=False), row=1, col=ci)
+            cum = np.zeros(len(x))
+            for lab in shown[kind] + ['_other']:
+                if lab == '_other':
+                    frac = np.clip(1.0 - cum * sign, 0.0, None)
+                    name, color = 'Other', t['muted']
+                else:
+                    frac = data['shares'][lab][order]
+                    name, color = lab, colour[lab]
+                cum = cum + sign * frac
+                key = (kind, lab)
+                if lines:
+                    fig.add_trace(go.Scatter(
+                        x=x, y=sign * frac, mode='lines+markers', name=name, legend=legend,
+                        line=dict(width=2, color=color), marker=dict(size=7, color=color),
+                        legendgroup=f'{kind}:{lab}', showlegend=key not in seen,
+                        customdata=100.0 * frac,
+                        hovertemplate=f'{name}: %{{customdata:.1f}}%<extra></extra>'),
+                        row=1, col=ci)
+                    seen.add(key)
+                    continue
+                if key not in seen:
+                    boxes.append((name, color, f'{kind}:{lab}', legend))
+                fig.add_trace(go.Scatter(
+                    x=x, y=cum.copy(), mode='lines', line=dict(width=0.55, color='#1f1f1f'),
+                    fill='tonexty', fillcolor=color, name=name, legend=legend,
+                    legendgroup=f'{kind}:{lab}', showlegend=False,
+                    customdata=100.0 * frac,
+                    hovertemplate=f'{name}: %{{customdata:.1f}}%<extra></extra>'),
+                    row=1, col=ci)
+                seen.add(key)
+        fig.add_hline(y=0.0, line=dict(color=t['axis_line'], width=1.2), row=1, col=ci)
+        fig.update_xaxes(title_text=_hc_x_title(ref), row=1, col=ci)
+    for box in boxes:
+        _legend_box(fig, *box)
+    fig.update_yaxes(range=[-1.05, 1.05])
+    fig.update_yaxes(title_text='Share of total rate (formation +, destruction −)',
+                     row=1, col=1)
+    fig = _apply_crir_layout(
+        fig, theme, height=640, legends='heat_cool',
+        title=f'{format_species_html(species)}: reaction shares vs {_hc_sym(ref["x_key"])}')
+    fig.update_layout(legend_title_text='<b>Formation</b>',
+                      legend2_title_text='<b>Destruction</b>')
+    return fig
 
 
 def _top_n_rate_channels(block, cols, rows, top_n, min_rate):
@@ -3524,6 +3981,8 @@ def _abundance_pdf_collect(values, species, dens_choice, xvar='zeta_n', split_ke
     log_x = _APDF_X.get(xvar, _APDF_X['zeta_n'])[1]
     sp_idx = _grid.get('species_idx', {}).get(species)
     out = []
+    preload_models(p for t, p in _grid['files'].items()
+                   if not any(t[i] != tok for i, tok in fixed))
     for tokens, path in _grid['files'].items():
         if any(tokens[i] != tok for i, tok in fixed):
             continue
@@ -3604,6 +4063,62 @@ def _add_abundance_hist2d(fig, row, col, xs, ys, n_bins, log_color, show_cbar):
         row=row, col=col)
 
 
+def _grid_trend_data(values, quantity, x_param, line_param):
+    """One grid scalar per model of the (``x_param``, ``line_param``) subgrid.
+
+    Every other parameter is held at the slider tokens.  ``quantity`` is any
+    ``get_grid_scalar`` key (``species:X``, ``cdens:X``, ``colavg:X``, ``tgas_col``, …).
+    Returns ``dict(x, line, val)`` with ``x`` / ``line`` log10 of the physical values.
+    """
+    if not (_grid and _grid.get('has_hdf5')) or x_param == line_param:
+        return None
+    base = _tokens_from_values(values)
+    if base is None:
+        return None
+    ix, il = _PARAM_IDX[x_param], _PARAM_IDX[line_param]
+    fixed = [(i, base[i]) for i in range(N_PARAMS) if i not in (ix, il)]
+    xdef, ldef = PARAM_DEFS[ix], PARAM_DEFS[il]
+    rows = []
+    for tokens, path in (_grid.get('files') or {}).items():
+        if any(tokens[i] != tok for i, tok in fixed):
+            continue
+        rows.append((float(np.log10(xdef['decode'](tokens[ix]))),
+                     float(np.log10(ldef['decode'](tokens[il]))),
+                     get_grid_scalar(path, quantity)))
+    if not rows:
+        return None
+    x, line, val = (np.array(c, dtype=float) for c in zip(*rows))
+    return dict(x=x, line=line, val=val)
+
+
+def fig_grid_trend(data, quantity, x_param, line_param, theme='light'):
+    """Grid scalar vs ``x_param``, one line per ``line_param`` value (H3+ report Fig. 7 right).
+
+    Log y axis: non-positive values cannot be drawn there and are left out by Plotly.
+    """
+    if not data:
+        return placeholder_fig('No models for the current slider selection', theme=theme)
+    t = _theme_colors(theme)
+    lines = np.unique(data['line'])
+    colours = _seq_colours(len(lines), theme)
+    sym = _hc_sym(line_param)
+    fig = go.Figure()
+    for v, c in zip(lines, colours):
+        m = data['line'] == v
+        order = np.argsort(data['x'][m])
+        fig.add_trace(go.Scatter(
+            x=data['x'][m][order], y=data['val'][m][order], mode='lines+markers',
+            name=f'log₁₀({sym}) = {v:.2f}', line=dict(color=c, width=2),
+            marker=dict(size=7, color=c)))
+    fig.update_layout(**_base_layout(theme))
+    fig.update_layout(height=460, title=_quantity_label(quantity),
+                      xaxis_title=_axis_label_contour(_param_def(x_param)),
+                      yaxis_title=_quantity_label(quantity), yaxis_type='log',
+                      yaxis_exponentformat='power',
+                      legend=dict(bgcolor=t['legend_bg']))
+    return fig
+
+
 def fig_abundance_pdf(values, species, dens_choice='rel', n_bins=100,
                       split_key='crir', log_color=True, overplot_average=False,
                       theme='light', xvar='zeta_n'):
@@ -3675,11 +4190,12 @@ def fig_abundance_pdf(values, species, dens_choice='rel', n_bins=100,
     return fig
 
 
-def get_reaction_data(filepath, species, mode):
+def get_reaction_data(filepath, species, mode, cache=True):
     """Load (and cache) the reaction-rate matrix + av for one species/mode.
 
     Returns dict with keys 'av' (n_depth,), 'matrix' (n_depth, n_reac),
-    'labels' (list[str]); or None if unavailable.
+    'labels' (list[str]); or None if unavailable.  ``cache=False`` (grid-wide
+    loops) reads without keeping the matrix in memory.
     """
     cache_key = (filepath, species, mode)
     if cache_key in _reaction_cache:
@@ -3699,7 +4215,8 @@ def get_reaction_data(filepath, species, mode):
     if len(labels) < matrix.shape[1]:
         labels = list(labels) + [f'reaction {i}' for i in range(len(labels), matrix.shape[1])]
     data = dict(av=av, matrix=matrix, labels=labels[:matrix.shape[1]])
-    _reaction_cache[cache_key] = data
+    if cache:
+        _reaction_cache[cache_key] = data
     return data
 
 
@@ -4912,6 +5429,7 @@ def _build_probe_grids_3d(
         if not _grid_has_hdf5():
             raise RuntimeError(
                 'Load an HDF5 model grid to rank clump-integrated abundances.')
+        preload_models(_hdf5_path(t) for t in tok_to_ijk)
         for k, (tokens, (iz, iy, ix)) in enumerate(tok_to_ijk.items(), 1):
             path = _hdf5_path(tokens)
             if path:
@@ -5259,6 +5777,9 @@ def _quantity_label(quantity):
     if quantity.startswith('cdens:'):
         sp = quantity.split(':', 1)[1]
         return f'N({format_species_html(sp)}) (cm<sup>-2</sup>)'
+    if quantity.startswith('colavg:'):
+        sp = quantity.split(':', 1)[1]
+        return f'⟨x({format_species_html(sp)})⟩ = N/N<sub>H</sub>'
     if quantity.startswith('X(') and ')/X(' in quantity:
         try:
             left, right = quantity.split(')/X(', 1)
@@ -5391,6 +5912,11 @@ def get_grid_scalar(filepath, quantity):
             val = total_column_density(filepath, quantity.split(':', 1)[1])
         elif quantity == 'clump_column_N_H':
             val = clump_column_nh(filepath)
+        elif str(quantity).startswith('colavg:'):
+            # ⟨x⟩ = N(X) / N_H, both KoSens ``cd_*`` integrated columns of the same model
+            n_h = clump_column_nh(filepath)
+            val = (total_column_density(filepath, quantity.split(':', 1)[1]) / n_h
+                   if np.isfinite(n_h) and n_h > 0 else np.nan)
         else:
             model = get_model(filepath)
             if quantity == 'tgas':
@@ -6874,14 +7400,19 @@ def build_slice_grids_for_quantities(plane, slice_token, quantities, interp_conf
     ixk, iyk, isk = _PARAM_IDX[xk], _PARAM_IDX[yk], _PARAM_IDX[sk]
     base_tokens = [_middle_token(p['key']) for p in PARAM_DEFS]
 
+    def _cell_path(xt, yt):
+        tokens = list(base_tokens)
+        tokens[ixk] = xt
+        tokens[iyk] = yt
+        tokens[isk] = slice_token
+        return (_overlay_path_for_tokens(tokens) if overlay
+                else _grid['files'].get(tuple(tokens)))
+
+    if species_qtys:
+        preload_models(_cell_path(xt, yt) for xt in x_tokens for yt in y_tokens)
     for ix, xt in enumerate(x_tokens):
         for iy, yt in enumerate(y_tokens):
-            tokens = list(base_tokens)
-            tokens[ixk] = xt
-            tokens[iyk] = yt
-            tokens[isk] = slice_token
-            path = (_overlay_path_for_tokens(tokens) if overlay
-                    else _grid['files'].get(tuple(tokens)))
+            path = _cell_path(xt, yt)
             if not path:
                 continue
             if species_qtys:
@@ -9720,6 +10251,41 @@ def _gaussian_guess_panel(kind, n=1, autofill=False):
     ])
 
 
+_GRID_FITS_AUTO = 'auto (per slice)'
+
+
+def _grid_fits_header_table():
+    """Editable KoSens header-card table for Grids → Maps → Export FITS."""
+    cell = {'backgroundColor': 'var(--input-bg)', 'color': 'var(--text)',
+            'border': '1px solid var(--border)', 'fontSize': '12px',
+            'fontFamily': 'var(--mono)', 'padding': '3px 8px', 'textAlign': 'left'}
+    return dash_table.DataTable(
+        id='grid-fits-header',
+        columns=[
+            {'name': 'Key', 'id': 'key', 'editable': True},
+            {'name': 'Value', 'id': 'value', 'editable': True},
+            {'name': 'Default', 'id': 'default', 'editable': False},
+            {'name': 'Comment', 'id': 'comment', 'editable': True},
+        ],
+        data=[], editable=True, row_deletable=True,
+        style_table={'maxHeight': '360px', 'overflowY': 'auto', 'overflowX': 'auto',
+                     'minWidth': '100%'},
+        style_cell=cell,
+        # Fixed widths: auto layout shrinks the (empty) Value column to nothing.
+        style_cell_conditional=[
+            {'if': {'column_id': col}, 'width': w, 'minWidth': w, 'maxWidth': w,
+             'overflow': 'hidden', 'textOverflow': 'ellipsis'}
+            for col, w in (('key', '110px'), ('value', '260px'), ('default', '260px'),
+                           ('comment', '320px'))
+        ],
+        style_header={**cell, 'backgroundColor': 'var(--seg-bg)', 'fontWeight': '600'},
+        style_data_conditional=[
+            {'if': {'column_id': 'default'}, 'color': 'var(--text-muted)'},
+        ],
+        css=[{'selector': '.dash-spreadsheet td div', 'rule': 'line-height: 1.3;'}],
+    )
+
+
 def _advanced_details(summary, *children):
     """Collapsible card for advanced / secondary controls."""
     return html.Details(
@@ -9753,50 +10319,50 @@ _PATH_BROWSE = (
     {
         'button': 'btn-browse-dir',
         'input': 'dir-input',
-        'title': 'Select any HDF5 model file in the grid folder',
+        'title': 'Select the HDF5 model grid folder',
         'filetypes': _HDF5_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-chem',
         'input': 'chem-dir-input',
-        'title': 'Select any chemistry HDF5 file in the grid folder',
+        'title': 'Select the chemistry HDF5 grid folder',
         'filetypes': _HDF5_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-simline',
         'input': 'simline-dir-input',
-        'title': 'Select any line-intensity file in the output folder',
+        'title': 'Select the line-intensity output folder',
         'filetypes': _SIMLINE_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-overlay',
         'input': 'overlay-dir-input',
-        'title': 'Select any overlay HDF5 file in the grid folder',
+        'title': 'Select the overlay HDF5 grid folder',
         'filetypes': _HDF5_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-chem-overlay',
         'input': 'chem-overlay-dir-input',
-        'title': 'Select any overlay chemistry HDF5 file in the grid folder',
+        'title': 'Select the overlay chemistry HDF5 grid folder',
         'filetypes': _HDF5_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-simline-overlay',
         'input': 'simline-overlay-dir-input',
-        'title': 'Select any overlay line-intensity file in the output folder',
+        'title': 'Select the overlay line-intensity output folder',
         'filetypes': _SIMLINE_FILETYPES,
         'keep': 'folder',
-        'mode': 'file',
+        'mode': 'directory',
     },
     {
         'button': 'btn-browse-obs-fits',
@@ -9834,6 +10400,14 @@ _PATH_BROWSE = (
         'button': 'btn-browse-fit-output',
         'input': 'fit-output-dir',
         'title': 'Select the map-fit output folder',
+        'filetypes': None,
+        'keep': 'folder',
+        'mode': 'directory',
+    },
+    {
+        'button': 'btn-browse-grid-fits',
+        'input': 'grid-fits-dir',
+        'title': 'Select the folder for the exported FITS slices',
         'filetypes': None,
         'keep': 'folder',
         'mode': 'directory',
@@ -10205,8 +10779,8 @@ def _browse_btn(btn_id, *, title=None):
     return html.Button(
         'Browse', id=btn_id, n_clicks=0, className='btn btn-ghost',
         title=title or (
-            'Open a file window on this computer and pick any model file '
-            'in the folder you want to load'
+            'Open a folder window on this computer; select the grid folder '
+            'without opening it'
         ),
     )
 
@@ -11915,12 +12489,17 @@ def _g3d_front_depths(slice_key, slice_idx, slider_values, fronts, levels, want_
     base[_PARAM_IDX[slice_key]] = s_tok
     depth = {k: np.full((len(y), len(x)), np.nan) for k in fronts}
     centre = np.full((len(y), len(x)), np.nan)
+
+    def _cell_path(xtok, ytok):
+        toks = list(base)
+        toks[_PARAM_IDX[xk]] = xtok
+        toks[_PARAM_IDX[yk]] = ytok
+        return _grid['files'].get(tuple(toks))
+
+    preload_models(_cell_path(a, b) for a in xt for b in yt)
     for ix, xtok in enumerate(xt):
         for iy, ytok in enumerate(yt):
-            toks = list(base)
-            toks[_PARAM_IDX[xk]] = xtok
-            toks[_PARAM_IDX[yk]] = ytok
-            path = _grid['files'].get(tuple(toks))
+            path = _cell_path(xtok, ytok)
             if not path:
                 continue
             model = get_model(path)
@@ -12555,6 +13134,84 @@ app.layout = html.Div(
                     ], style={'display': 'flex', 'gap': '12px', 'marginTop': '12px',
                               'alignItems': 'flex-start'}),
                 ]),
+                html.H4('Reaction shares across the grid',
+                        style={'fontSize': '14px', 'margin': '22px 0 6px', 'fontWeight': '600'}),
+                html.P('Share of the total integrated formation (up) and destruction (down) '
+                       'rate of the species above, per reaction, for every model along the '
+                       'x-axis parameter, one panel per panel value; other parameters stay at '
+                       'the slider values. A reaction is drawn when it is in the top N '
+                       '(Top reactions above) of at least one shown model; grey = all others. '
+                       'Group by partner sums the reactions with the same other reactant '
+                       '(e⁻, hν, CR, CO, …) for destruction, or the same reactants for '
+                       'formation; Process type groups into photo, cosmic rays, grain / '
+                       'desorption, e⁻ recombination, ion–neutral and neutral–neutral.',
+                       style=_PAGE_INTRO),
+                html.Div([
+                    html.Div([
+                        html.Label('x axis', style=_CTRL_LABEL),
+                        dcc.Dropdown(id='react-grid-x', options=[], value='crir',
+                                     clearable=False, style={'fontSize': '13px'}),
+                    ], style={'minWidth': '170px', 'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Panels', style=_CTRL_LABEL),
+                        dcc.Dropdown(id='react-grid-y', options=[], value='density',
+                                     clearable=False, style={'fontSize': '13px'}),
+                    ], style={'minWidth': '170px', 'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Panel values  log₁₀', style=_CTRL_LABEL),
+                        dcc.Dropdown(id='react-grid-panels', options=[], value=[], multi=True,
+                                     placeholder='Load a chemistry grid…',
+                                     style={'fontSize': '13px'}),
+                    ], style={'flex': '2', 'minWidth': '240px', 'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Group by', style=_CTRL_LABEL),
+                        _choice(id='react-grid-group', value='reaction', options=[
+                            {'label': 'Reaction', 'value': 'reaction'},
+                            {'label': 'Partner', 'value': 'partner'},
+                            {'label': 'Process type', 'value': 'process'}]),
+                    ], style={'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Style', style=_CTRL_LABEL),
+                        _choice(id='react-grid-style', value='area', options=[
+                            {'label': 'Stacked areas', 'value': 'area'},
+                            {'label': 'Lines', 'value': 'lines'}]),
+                    ]),
+                ], className='kosma-panel',
+                   style={'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap',
+                          'padding': '10px 14px', 'marginBottom': '10px'}),
+                dcc.Loading(type='circle', children=dcc.Graph(
+                    id='plot-react-grid-share', figure=placeholder_fig(), config=_GRAPH_CFG,
+                    style={'width': '100%'})),
+                html.H4('Model family profiles',
+                        style={'fontSize': '14px', 'margin': '22px 0 6px', 'fontWeight': '600'}),
+                html.P('Depth profiles of every model along one parameter (one colour per '
+                       'model; other parameters at the slider values): a context profile, '
+                       'the local share |R_j|/Σ|R| of the top N reactions of the species '
+                       'above in each depth cell (line style = reaction), and its abundance.',
+                       style=_PAGE_INTRO),
+                html.Div([
+                    html.Div([
+                        html.Label('Models along', style=_CTRL_LABEL),
+                        dcc.Dropdown(id='react-fam-vary', options=[], value='fuv',
+                                     clearable=False, style={'fontSize': '13px'}),
+                    ], style={'minWidth': '170px', 'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Reactions', style=_CTRL_LABEL),
+                        _choice(id='react-fam-mode', value='destruction', options=[
+                            {'label': 'Destruction', 'value': 'destruction'},
+                            {'label': 'Formation', 'value': 'formation'}]),
+                    ], style={'marginRight': '12px'}),
+                    html.Div([
+                        html.Label('Context panel', style=_CTRL_LABEL),
+                        dcc.Dropdown(id='react-fam-context', options=[], value='fH2',
+                                     clearable=False, style={'fontSize': '13px'}),
+                    ], style={'minWidth': '200px'}),
+                ], className='kosma-panel',
+                   style={'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap',
+                          'padding': '10px 14px', 'marginBottom': '10px'}),
+                dcc.Loading(type='circle', children=dcc.Graph(
+                    id='plot-react-family', figure=placeholder_fig(), config=_GRAPH_CFG,
+                    style={'width': '100%'})),
                 html.H4('Reaction pathway network',
                         style={'fontSize': '14px', 'margin': '22px 0 6px', 'fontWeight': '600'}),
                 html.Div(id='react-network-status', style={**_PAGE_INTRO, 'marginBottom': '8px'}),
@@ -12748,6 +13405,42 @@ app.layout = html.Div(
                     dcc.Tab(label='Maps', value='grid-maps',
                             style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
                             children=[
+                        html.Div([
+                            html.Div([
+                                html.Label('Export displayed slices as FITS',
+                                           style=_CTRL_LABEL),
+                                _path_browse_row(
+                                    'grid-fits-dir', 'btn-browse-grid-fits',
+                                    placeholder='./grid_slices_fits (default)',
+                                    browse_title='Open a folder window and pick where '
+                                                 'the FITS slices are written',
+                                ),
+                            ], style={'flex': '2', 'minWidth': '260px',
+                                      'marginRight': '12px'}),
+                            html.Button('Export FITS', id='btn-grid-export-fits',
+                                        n_clicks=0, className='btn btn-primary btn-sm',
+                                        title='One FITS file per panel shown below: '
+                                              'physical values, current slices and '
+                                              'interpolation'),
+                            dcc.Loading(type='circle', parent_style={'flexBasis': '100%'},
+                                        children=html.Div(
+                                            id='grid-fits-status', className='kosma-muted',
+                                            style={'marginTop': '6px'})),
+                            html.Div(_advanced_details(
+                                'FITS header cards (KoSens layout)',
+                                html.P('Type a value to override it in every exported file. '
+                                       'Empty Value = the Default: from the grid config, '
+                                       'computed per slice, or written empty. Delete a row '
+                                       'to drop the card.', style=_PAGE_INTRO),
+                                _grid_fits_header_table(),
+                                html.Button('Add card', id='btn-grid-fits-add-card',
+                                            n_clicks=0, className='btn btn-ghost btn-sm',
+                                            style={'marginTop': '6px'}),
+                            ), style={'flexBasis': '100%', 'marginTop': '8px'}),
+                        ], className='kosma-panel',
+                           style={'display': 'flex', 'alignItems': 'flex-end',
+                                  'flexWrap': 'wrap', 'padding': '10px 14px',
+                                  'marginBottom': '10px'}),
                         html.Div([_slice_panel(p['id']) for p in SLICE_PLANES],
                                  id='slice-panels-wrap',
                                  style=_SLICE_PANELS_ROW_STYLE),
@@ -12847,6 +13540,40 @@ app.layout = html.Div(
                         dcc.Loading(id='loading-apdf', type='circle', children=[
                             html.Div(id='apdf-rows'),
                         ]),
+                    ]),
+                    dcc.Tab(label='Trends', value='grid-trends',
+                            style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
+                            children=[
+                        html.P('A grid quantity against one parameter, one line per value of '
+                               'a second parameter; the other parameters stay at the slider '
+                               'values. ⟨x(X)⟩ = N(X)/N_H is the column-averaged abundance '
+                               '(KoSens integrated columns, N_H = N(H) + 2N(H₂) + N(H⁺)).',
+                               style=_PAGE_INTRO),
+                        html.Div([
+                            html.Div([
+                                html.Label('Quantity', style=_CTRL_LABEL),
+                                dcc.Dropdown(id='trend-quantity', options=[], value=None,
+                                             clearable=False,
+                                             placeholder='Load a grid…',
+                                             style={'fontSize': '13px'}),
+                            ], style={'flex': '2', 'minWidth': '260px', 'marginRight': '12px'}),
+                            html.Div([
+                                html.Label('x axis', style=_CTRL_LABEL),
+                                dcc.Dropdown(id='trend-x', options=[], value='fuv',
+                                             clearable=False, style={'fontSize': '13px'}),
+                            ], style={'minWidth': '170px', 'marginRight': '12px'}),
+                            html.Div([
+                                html.Label('One line per', style=_CTRL_LABEL),
+                                dcc.Dropdown(id='trend-line', options=[], value='density',
+                                             clearable=False, style={'fontSize': '13px'}),
+                            ], style={'minWidth': '170px'}),
+                        ], className='kosma-panel',
+                           style={'display': 'flex', 'alignItems': 'flex-start',
+                                  'flexWrap': 'wrap', 'padding': '10px 14px',
+                                  'marginBottom': '10px'}),
+                        dcc.Loading(type='circle', children=dcc.Graph(
+                            id='plot-grid-trend', figure=placeholder_fig(), config=_GRAPH_CFG,
+                            style={'width': '100%'})),
                     ]),
                     dcc.Tab(label='Ices', value='grid-ices',
                             style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
@@ -15469,6 +16196,185 @@ def build_grid_contour_extra_rows(abund, cdens, _overlay_state, _loaded, _simlin
     return rows
 
 
+def _fits_slug(text):
+    return re.sub(r'[^A-Za-z0-9+.-]+', '_', str(text)).strip('_') or 'slice'
+
+
+def _slice_fits_auto(qty, plane, slice_token, interp_config, grid):
+    """Per-slice values for the ``auto`` cards of ``gf.KOSENS_HEADER_CARDS``."""
+    x, y, Z, xdef, ydef = grid
+    sdef = _param_def(plane['slice'])
+    label = re.sub(r'<[^>]+>', '', _quantity_label(qty))
+    unit = re.search(r'\(([^()]*)\)\s*$', label)
+    method = interp_config.get('interpolation_method')
+    method = method if isinstance(method, str) else 'interpolated'
+    space = 'log' if _interp_for(qty, interp_config).get('log_values') else 'linear'
+    if str(qty).startswith('species:'):
+        modeltyp = 'abundance'
+    elif str(qty).startswith('cdens:'):
+        modeltyp = 'column density'
+    else:
+        modeltyp = str(qty)
+    mass = None
+    if 'mass' not in (xdef['key'], ydef['key']) and _grid['axis_tokens'].get('mass'):
+        m_tok = slice_token if sdef['key'] == 'mass' else _middle_token('mass')
+        mass = float(_physical_param_value('mass', m_tok))
+    finite = np.asarray(Z, dtype=float)[np.isfinite(Z)]
+    auto = {
+        'DATE': time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()),
+        'DATAMIN': float(finite.min()),
+        'DATAMAX': float(finite.max()),
+        'TITLE': _plain_quantity_caption(qty),
+        'BUNIT': unit.group(1) if unit else None,
+        'MASS': mass,
+        'ORIGIN': 'PRISMA',
+        'MODELTYP': modeltyp,
+        'QUANTITY': qty,
+        'QLABEL': _plain_quantity_caption(qty),
+        'PLANE': _plane_title_plain(xdef['key'], ydef['key']),  # plotted x vs y
+        'SLICEPAR': sdef['name'],
+        'SLICEVAL': float(_physical_param_value(sdef['key'], slice_token)),
+        'SLICEUNT': sdef['unit'],
+        'INTERP': f'{method} in {space} space',
+        'GRIDDIR': _grid.get('directory', ''),
+    }
+    auto.update(gf.slice_axis_cards(
+        x, y, x_name=xdef['name'], y_name=ydef['name'], x_unit=xdef['unit'],
+        y_unit=ydef['unit'], x_log=xdef['logscale'], y_log=ydef['logscale']))
+    return auto
+
+
+def grid_fits_header_rows(previous=None):
+    """Rows of the Export FITS header-card table for the loaded grid.
+
+    ``default`` = grid-config value (cfg cards shared by every model) or the
+    marker for per-slice cards; a value the user already typed is kept by key.
+    """
+    summary = _model_config_summary or {}
+    flat = next(iter((summary.get('flats') or {}).values()), None)
+    varying = [v.get('path') for v in summary.get('varying') or ()]
+    cfg = gf.config_header_defaults(flat, varying)
+    typed = {r.get('key'): r.get('value', '') for r in previous or () if r.get('key')}
+    rows = []
+    for key, source, comment in gf.KOSENS_HEADER_CARDS:
+        auto = source == 'auto'
+        default = _GRID_FITS_AUTO if auto else cfg.get(key, '')
+        rows.append(dict(key=key, value=typed.get(key, ''), default=default,
+                         comment=comment, auto=auto))
+    known = {k for k, _s, _c in gf.KOSENS_HEADER_CARDS}
+    rows += [r for r in previous or () if r.get('key') not in known]  # user-added cards
+    return rows
+
+
+def export_grid_slices_fits(out_dir, quantities, slice_indices, extra_slices, interp_config,
+                            header_rows=None):
+    """Write every slice map shown on Grids → Maps to one FITS file each in ``out_dir``.
+
+    The first quantity is the three main panels (their slice sliders); every other
+    quantity is an extra row (its own sliders, ``extra_slices`` = saved
+    ``{_extra_slice_key: index}``).  The arrays are the ones the panels plot:
+    ``build_slice_grid`` for the main panels and ``build_slice_grids_for_quantities``
+    for extra rows, resampled with ``interp_config``, in linear physical units
+    (the log colour scale is display only).  With an overlay grid loaded its slice
+    goes into the ``OVERLAY`` extension.  The header follows the KoSens card set:
+    ``header_rows`` (the Export FITS table, default ``grid_fits_header_rows()``)
+    resolved per file by ``gf.resolve_header_cards``.  Returns the written paths.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    rows = header_rows if header_rows is not None else grid_fits_header_rows()
+    seed = _slice_seed_by_plane(slice_indices)
+    written = []
+    for q_i, qty in enumerate(quantities):
+        for plane in active_slice_planes():
+            if not plane.get('active'):
+                continue
+            if q_i == 0:
+                token = _slice_token_from_index(plane, seed.get(plane['id'], 0))
+                grid = build_slice_grid(plane, token, qty, interp_config=interp_config)
+                ov = (build_overlay_slice_grid(plane, token, qty, interp_config=interp_config)
+                      if _overlay else None)
+            else:
+                ident = {'qty': qty, 'plane': plane['id']}
+                token = _slice_token_from_index(
+                    plane, _extra_panel_slice_idx(ident, seed, extra_slices))
+                grid = build_slice_grids_for_quantities(
+                    plane, token, [qty], interp_config=interp_config)[qty]
+                ov = (build_slice_grids_for_quantities(
+                    plane, token, [qty], interp_config=interp_config, overlay=True)[qty]
+                      if _overlay else None)
+            if grid is None or not np.any(np.isfinite(grid[2])):
+                continue  # the panel shows "No model points" too
+            x, y, Z, xdef, ydef = grid
+            sdef = _param_def(plane['slice'])
+            name = (f'{_fits_slug(_plain_quantity_caption(qty))}_{xdef["key"]}-{ydef["key"]}'
+                    f'_{sdef["key"]}{_fits_slug(_param_token_disp(sdef, token))}.fits')
+            cards = gf.resolve_header_cards(
+                rows, _slice_fits_auto(qty, plane, token, interp_config, grid))
+            written.append(gf.write_slice_fits(
+                os.path.join(out_dir, name), Z, x, y, cards,
+                overlay=None if ov is None else ov[2]))
+    return written
+
+
+@app.callback(
+    Output('grid-fits-status', 'children'),
+    Input('btn-grid-export-fits', 'n_clicks'),
+    State('grid-fits-dir', 'value'),
+    State('contour-quantity', 'value'),
+    State('contour-cdens', 'value'),
+    State('interp-ny', 'value'),
+    State('interp-nx', 'value'),
+    State('interp-x-lim', 'value'),
+    State('interp-y-lim', 'value'),
+    State('interp-method', 'value'),
+    State('interp-clip', 'value'),
+    *[State(f'slice-slider-{p["id"]}', 'value') for p in SLICE_PLANES],
+    State({'role': 'grid-extra-slider', 'qty': ALL, 'plane': ALL}, 'id'),
+    State({'role': 'grid-extra-slider', 'qty': ALL, 'plane': ALL}, 'value'),
+    State('grid-fits-header', 'data'),
+    prevent_initial_call=True,
+)
+def export_grid_fits(_n, out_dir, abund, cdens, interp_ny, interp_nx, interp_x_lim,
+                     interp_y_lim, interp_method, interp_clip, *rest):
+    """Grids → Maps: write the displayed slice maps to FITS files."""
+    if not _grid:
+        return 'Load a grid first.'
+    quantities = _combined_contour_quantities(abund, cdens)
+    if not quantities:
+        return 'Pick a quantity first.'
+    out_dir = os.path.abspath(os.path.expanduser(
+        (out_dir or '').strip() or os.path.join(os.getcwd(), 'grid_slices_fits')))
+    n = len(SLICE_PLANES)
+    icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
+                          interp_method, interp_clip)
+    rows = rest[n + 2] or grid_fits_header_rows()
+    try:
+        paths = export_grid_slices_fits(
+            out_dir, quantities, list(rest[:n]), _saved_extra_slices(rest[n], rest[n + 1]),
+            icfg, header_rows=rows)
+    except OSError as exc:
+        return f'Could not write FITS files: {exc}'
+    except (ValueError, KeyError) as exc:  # astropy: illegal keyword or value
+        return f'FITS header card problem: {exc}'
+    if not paths:
+        return 'No displayed slice has model values; nothing written.'
+    return f'Wrote {len(paths)} FITS file(s) to {out_dir}'
+
+
+@app.callback(
+    Output('grid-fits-header', 'data'),
+    Input('grid-loaded', 'data'),
+    Input('btn-grid-fits-add-card', 'n_clicks'),
+    State('grid-fits-header', 'data'),
+)
+def fill_grid_fits_header(_loaded, _n_add, rows):
+    """Header-card defaults for the loaded grid (typed values kept); Add card appends."""
+    if dash.callback_context.triggered_id == 'btn-grid-fits-add-card':
+        return list(rows or []) + [dict(key='', value='', default='', comment='',
+                                        auto=False)]
+    return grid_fits_header_rows(rows)
+
+
 def _has_ice_grid():
     return bool(_grid and _grid.get('has_hdf5')
                 and ic.ice_species(_grid.get('species', [])))
@@ -17539,6 +18445,65 @@ def populate_apdf_species(_loaded, _subtab, current):
     return opts, value
 
 
+def _trend_quantity_options(species):
+    """Trends quantities: diagnostics, X, N and ⟨x⟩ = N/N_H for every species."""
+    cd = [sp for sp in species if tot_col_dens_hdf5_key(sp) in _field_map]
+    opts = (_contour_quantity_options(species) + _contour_cdens_options(species)
+            + [{'label': f'⟨x({sp})⟩ = N/N_H', 'value': f'colavg:{sp}'} for sp in cd])
+    return [{**o, 'label': _option_text(o['label'])} for o in opts]
+
+
+@app.callback(
+    Output('trend-quantity', 'options'), Output('trend-quantity', 'value'),
+    Output('trend-x', 'options'), Output('trend-x', 'value'),
+    Output('trend-line', 'options'), Output('trend-line', 'value'),
+    Input('grid-loaded', 'data'),
+    State('trend-quantity', 'value'), State('trend-x', 'value'), State('trend-line', 'value'),
+    prevent_initial_call=True,
+)
+def populate_grid_trend(_loaded, cur_q, cur_x, cur_line):
+    """Grids → Trends: quantity list and the grid axes that vary."""
+    if not (_grid and _grid.get('has_hdf5')):
+        return [], None, [], cur_x, [], cur_line
+    opts = _trend_quantity_options(_grid.get('species', []))
+    values = [o['value'] for o in opts]
+    varying = _varying_param_keys(_grid['axis_tokens'])
+    if not values or not varying:
+        return opts, None, [], cur_x, [], cur_line
+    q = cur_q if cur_q in values else next(
+        (v for v in ('colavg:ELECTR', 'colavg:e-', 'colavg:CO', 'species:CO')
+         if v in values), values[0])
+    axes = [{'label': _param_def(k)['name'], 'value': k} for k in varying]
+    x = cur_x if cur_x in varying else ('fuv' if 'fuv' in varying else varying[0])
+    rest = [k for k in varying if k != x] or [x]
+    line = cur_line if cur_line in rest else ('density' if 'density' in rest else rest[0])
+    return opts, q, axes, x, axes, line
+
+
+@app.callback(
+    Output('plot-grid-trend', 'figure'),
+    _slider_value_inputs
+    + [Input('trend-quantity', 'value'),
+       Input('trend-x', 'value'),
+       Input('trend-line', 'value'),
+       Input('grid-loaded', 'data'),
+       Input('plot-theme', 'value')],
+    prevent_initial_call=True,
+)
+def update_grid_trend(*args_in):
+    """Grids → Trends figure."""
+    values = list(args_in[:N_PARAMS])
+    quantity, x_param, line_param, _loaded, plot_theme = args_in[N_PARAMS:]
+    theme = _parse_plot_theme(plot_theme)
+    if not quantity:
+        return placeholder_fig('Load an HDF5 grid', theme=theme)
+    if x_param == line_param:
+        return placeholder_fig('Pick different parameters for the x axis and the lines',
+                               theme=theme)
+    data = _grid_trend_data(values, quantity, x_param, line_param)
+    return fig_grid_trend(data, quantity, x_param, line_param, theme=theme)
+
+
 _REGIME_DEFAULTS = {'heat': ('Cosmic rays', 'Photo-electric effect'),
                     'cool': ('C+', 'O 63mu')}
 
@@ -17924,6 +18889,130 @@ def update_reaction_plots(*args_in):
                                cr_only=bool(net_cr and 'cr' in net_cr),
                                network_max_nodes=max_nodes,
                                network_branches=branches)
+
+
+@app.callback(
+    Output('react-grid-x', 'options'), Output('react-grid-x', 'value'),
+    Output('react-grid-y', 'options'), Output('react-grid-y', 'value'),
+    Output('react-grid-panels', 'options'), Output('react-grid-panels', 'value'),
+    Input('chem-state', 'data'),
+    Input('grid-loaded', 'data'),
+    Input('react-grid-y', 'value'),
+    State('react-grid-x', 'value'),
+    State('react-grid-panels', 'value'),
+    prevent_initial_call=True,
+)
+def populate_react_grid_axes(_chem_state, _loaded, cur_y, cur_x, cur_panels):
+    """Varying slider-grid parameters for the x axis / panels, and the panel values.
+
+    ``_grid`` is the HDF5 grid, or the virtual one built from chemistry-only files.
+    """
+    axis_tokens = (_grid or {}).get('axis_tokens')
+    if not _chem or not axis_tokens:
+        return [], 'crir', [], 'density', [], []
+    varying = _varying_param_keys(axis_tokens)
+    keys = [k for k in _HC_AXES if k in varying] + [k for k in _HC_AXES if k not in varying]
+    opts = [{'label': _param_def(k)['name'] + ('' if k in varying else ' (single value)'),
+             'value': k} for k in keys]
+    x, y = _hc_default_axes(varying)
+    if cur_x in varying and cur_y in varying and cur_x != cur_y:
+        x, y = cur_x, cur_y
+    y_def = _param_def(y)
+    pvals = sorted({round(float(np.log10(y_def['decode'](tok))), 3)
+                    for tok in axis_tokens.get(y, [])})
+    sym = _PLANE_AXIS_SHORT[y][1]
+    popts = [{'label': f'log₁₀({sym}) = {v:.2f}', 'value': v} for v in pvals]
+    kept = [v for v in (cur_panels or []) if v in pvals]
+    return opts, x, opts, y, popts, kept or pvals[:3]
+
+
+@app.callback(
+    Output('plot-react-grid-share', 'figure'),
+    _slider_value_inputs
+    + [Input('react-species', 'value'),
+       Input('react-n', 'value'),
+       Input('react-grid-x', 'value'),
+       Input('react-grid-y', 'value'),
+       Input('react-grid-panels', 'value'),
+       Input('react-grid-group', 'value'),
+       Input('react-grid-style', 'value'),
+       Input('chem-state', 'data'),
+       Input('plot-theme', 'value')],
+    prevent_initial_call=True,
+)
+def update_react_grid_share(*args_in):
+    """Chemistry tab: reaction shares across the grid (formation +, destruction −)."""
+    values = list(args_in[:N_PARAMS])
+    (species, top_n, x_param, y_param, panels, group, style, _state,
+     plot_theme) = args_in[N_PARAMS:]
+    theme = _parse_plot_theme(plot_theme)
+    if not _chem or not species:
+        return placeholder_fig('Load a chemistry grid and pick a species', theme=theme)
+    x_param, y_param = x_param or 'crir', y_param or 'density'
+    if x_param == y_param:
+        return placeholder_fig('Pick different parameters for the x axis and the panels',
+                               theme=theme)
+    axes = dict(y_param=y_param, x_param=x_param)
+    form = _grid_reaction_shares(values, species, 'formation', **axes)
+    destr = _grid_reaction_shares(values, species, 'destruction', **axes)
+    if not (form or destr):
+        return placeholder_fig('No chemistry models for the current slider selection',
+                               theme=theme)
+    if group in ('partner', 'process'):
+        form = _group_shares(form, species, 'formation', by=group)
+        destr = _group_shares(destr, species, 'destruction', by=group)
+    return fig_reaction_shares_vs_param(form, destr, panels, species,
+                                        top_n=top_n or CHEM_DEFAULT_NREAC, theme=theme,
+                                        style=style or 'area')
+
+
+@app.callback(
+    Output('react-fam-vary', 'options'), Output('react-fam-vary', 'value'),
+    Output('react-fam-context', 'options'), Output('react-fam-context', 'value'),
+    Input('chem-state', 'data'),
+    Input('grid-loaded', 'data'),
+    State('react-fam-vary', 'value'),
+    State('react-fam-context', 'value'),
+    prevent_initial_call=True,
+)
+def populate_react_family(_chem_state, _loaded, cur_vary, cur_ctx):
+    """Model family: varying grid parameters and context-panel species."""
+    axis_tokens = (_grid or {}).get('axis_tokens')
+    varying = _varying_param_keys(axis_tokens) if axis_tokens else []
+    if not _chem or not varying:
+        return [], None, [], 'fH2'
+    opts = [{'label': _param_def(k)['name'], 'value': k} for k in varying]
+    vary = cur_vary if cur_vary in varying else ('fuv' if 'fuv' in varying else varying[0])
+    species = _chem.get('species') or []
+    ctx_opts = ([{'label': 'f_H2 = 2n(H2)/n_H', 'value': 'fH2'}]
+                + [{'label': f'x({sp})', 'value': sp} for sp in species])
+    ctx = cur_ctx if cur_ctx == 'fH2' or cur_ctx in species else 'fH2'
+    return opts, vary, ctx_opts, ctx
+
+
+@app.callback(
+    Output('plot-react-family', 'figure'),
+    _slider_value_inputs
+    + [Input('react-species', 'value'),
+       Input('react-n', 'value'),
+       Input('react-fam-vary', 'value'),
+       Input('react-fam-mode', 'value'),
+       Input('react-fam-context', 'value'),
+       Input('chem-state', 'data'),
+       Input('plot-theme', 'value')],
+    prevent_initial_call=True,
+)
+def update_react_family(*args_in):
+    """Chemistry tab: depth profiles of the model family along one parameter."""
+    values = list(args_in[:N_PARAMS])
+    species, top_n, vary, mode, context, _state, plot_theme = args_in[N_PARAMS:]
+    theme = _parse_plot_theme(plot_theme)
+    if not _chem or not species or not vary:
+        return placeholder_fig('Load a chemistry grid and pick a species', theme=theme)
+    mode, context = mode or 'destruction', context or 'fH2'
+    fam = _family_profiles(values, vary, species, mode,
+                           top_k=top_n or CHEM_DEFAULT_NREAC, context=context)
+    return fig_family_profiles(fam, species, mode, context=context, theme=theme)
 
 
 @app.callback(
@@ -19820,6 +20909,7 @@ def render_probe_ranking(
 # --- Entry point --------------------------------------------------------------
 
 if __name__ == '__main__':
+    _start_load_pool(args.load_workers)  # first: fork before any thread or open file
     if args.dir:
         try:
             g = scan_directory(args.dir, recursive=args.recursive)

@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import app
+from prisma.ui.figures import cube as cube_figs
 from prisma.core import cube_helpers
 from test_cube_viewer import _sparse_otf_cube
 
@@ -18,8 +19,8 @@ def test_pv_cut_follows_velocity_window():
         p = os.path.join(td, 'c.fits')
         _sparse_otf_cube(p)
         args = (p, 1, None, None, None, None, 0)
-        wide = app.fig_cube_pv_cut(*args, -3, 3, 'Viridis', 'linear')
-        narrow = app.fig_cube_pv_cut(*args, -1, 1, 'Viridis', 'linear')
+        wide = cube_figs.fig_cube_pv_cut(*args, -3, 3, 'Viridis', 'linear')
+        narrow = cube_figs.fig_cube_pv_cut(*args, -1, 1, 'Viridis', 'linear')
         vw, vn = np.asarray(wide.data[-1].y), np.asarray(narrow.data[-1].y)
         assert vn.size < vw.size and vn.min() >= -1 and vn.max() <= 1
         assert wide.layout.uirevision != narrow.layout.uirevision
@@ -57,9 +58,9 @@ def test_ppv_overlays_colour_and_align():
         dra, ddec = cv.sky_shift_arcmin(m, o)
         assert abs(dra) < 1e-9 and abs(ddec - 0.5) < 1e-6
 
-        solo = app.fig_cube_ppv(main, 1, 'Viridis')
+        solo = cube_figs.fig_cube_ppv(main, 1, 'Viridis')
         assert len(solo.data) == 1 and not solo.layout.showlegend
-        fig = app.fig_cube_ppv(main, 1, 'Viridis', overlays=[other, main, None])
+        fig = cube_figs.fig_cube_ppv(main, 1, 'Viridis', overlays=[other, main, None])
         assert len(fig.data) == 2 and fig.layout.showlegend
         c0, c1 = (tr.colorscale[0][1] for tr in fig.data)
         assert c0 != c1
@@ -79,7 +80,7 @@ def test_shown_fit_numbers_stay_auto():
     # regression: shown numbers must NOT become starting values (stale-guess bad fits)
     assert cube_helpers.user_guesses(cols, shown) == [[None, 3.0], [None, None], [None, None]]
     new_fit = {'amp': [5.0, 2.9], 'v0': [0.3, 2.2], 'fwhm': [1.1, 0.9]}
-    out, rec = app.guess_boxes_after_fit(new_fit, cols, shown)
+    out, rec = cube_figs.guess_boxes_after_fit(new_fit, cols, shown)
     assert out[0] == [5.0, dash.no_update]          # user's 3.0 kept
     assert out[1] == [0.3, 2.2] and out[2] == [1.1, 0.9]
     assert rec['amp'] == [5.0, None]
@@ -87,10 +88,10 @@ def test_shown_fit_numbers_stay_auto():
     cols2 = [[5.0, 3.0], [0.3, 2.2], [1.1, 0.9]]
     assert cube_helpers.user_guesses(cols2, rec) == [[None, 3.0], [None, None], [None, None]]
     # failed fit: auto boxes go empty, the user's number stays
-    out, _ = app.guess_boxes_after_fit(None, cols2, rec)
+    out, _ = cube_figs.guess_boxes_after_fit(None, cols2, rec)
     assert out[0] == [None, dash.no_update] and out[1] == [None, None]
     # Reset: every box shows the new fit
-    out, rec = app.guess_boxes_after_fit(new_fit, cols2, rec, reset=True)
+    out, rec = cube_figs.guess_boxes_after_fit(new_fit, cols2, rec, reset=True)
     assert out[0] == [5.0, 2.9] and rec['amp'] == [5.0, 2.9]
     # first load: empty boxes, no record
     assert cube_helpers.user_guesses([[None], [''], [None]], None) == [[None], [None], [None]]
@@ -104,13 +105,13 @@ def test_cube_fit_returns_values_for_boxes():
         cube = cv.load_spectral_cube(p, hdu_index=1, use_cache=False)
         mom = cv.collapse_map(cube, -3, 3, metric='peak')
         _iy, _ix, row = cv.peak_cell(cube, mom)
-        out = app.fig_cube_spectrum(p, 1, {'rows': [int(row)]}, -3, 3, 1, True,
+        out = cube_figs.fig_cube_spectrum(p, 1, {'rows': [int(row)]}, -3, 3, 1, True,
                                     spec_mode='pixel')
         guess = out[3]
         assert guess is not None and len(guess['amp']) == 1
         assert all(type(guess[k][0]) is float and np.isfinite(guess[k][0])
                    for k in ('amp', 'v0', 'fwhm'))
         assert guess['fwhm'][0] > 0
-        nofit = app.fig_cube_spectrum(p, 1, {'rows': [int(row)]}, -3, 3, 1, False,
+        nofit = cube_figs.fig_cube_spectrum(p, 1, {'rows': [int(row)]}, -3, 3, 1, False,
                                       spec_mode='pixel')
         assert nofit[3] is None

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import app as ap
+from prisma.ui.figures import spectra
 
 from prisma import constants
 from prisma.core import grid_access
@@ -82,11 +83,11 @@ def test_single_meudon_model_sled():
     state._simline = {}
     state._hdf5_line_angle = None
     grid_scan.scan_directory(MEUDON)
-    fig = ap.fig_intensity_spectrum([0] * constants.N_PARAMS, ['CO'], 'jerg')
+    fig = spectra.fig_intensity_spectrum([0] * constants.N_PARAMS, ['CO'], 'jerg')
     assert fig.layout.xaxis.type == 'linear'  # INP frequencies
     assert np.allclose(list(fig.data[0].x[:2]), [115.271, 230.538], rtol=1e-4)
     assert np.all(np.isfinite(fig.data[0].y[:2]))
-    fig = ap.fig_intensity_spectrum([0] * constants.N_PARAMS, ['H2O'], 'jerg')
+    fig = spectra.fig_intensity_spectrum([0] * constants.N_PARAMS, ['H2O'], 'jerg')
     assert fig.layout.xaxis.type == 'category'  # no INP file: plot vs transition
     assert np.all(np.isfinite(fig.data[0].y[:2]))
 
@@ -129,8 +130,8 @@ def test_meudon_spectrum_frequency_axis_conserves_flux():
     state._simline = {}
     grid_scan.scan_directory(MEUDON)
     values = [0] * constants.N_PARAMS
-    by_wl = ap.fig_ir_spectrum(values, 'wavelength', 'log').data[0]
-    by_nu = ap.fig_ir_spectrum(values, 'frequency', 'log').data[0]
+    by_wl = spectra.fig_ir_spectrum(values, 'wavelength', 'log').data[0]
+    by_nu = spectra.fig_ir_spectrum(values, 'frequency', 'log').data[0]
     # ∫ I_λ dλ [Å] equals ∫ I_ν dν [Hz]
     flux_wl = np.trapezoid(np.asarray(by_wl.y), np.asarray(by_wl.x) * 1e4)
     flux_nu = -np.trapezoid(np.asarray(by_nu.y), np.asarray(by_nu.x) * 1e9)
@@ -153,9 +154,9 @@ def test_spectral_regimes_follow_x_axis():
     state._simline = {}
     grid_scan.scan_directory(MEUDON)
     values = [0] * constants.N_PARAMS
-    assert not ap.fig_ir_spectrum(values, 'wavelength').layout.shapes
+    assert not spectra.fig_ir_spectrum(values, 'wavelength').layout.shapes
     for axis in ('wavelength', 'frequency'):
-        fig = ap.fig_ir_spectrum(values, axis, show_regimes=True)
+        fig = spectra.fig_ir_spectrum(values, axis, show_regimes=True)
         labels = {a.text: a for a in fig.layout.annotations}
         mir = next(sh for sh, a in zip(fig.layout.shapes, fig.layout.annotations) if a.text == 'MIR')
         edges = sorted(10 ** np.array([mir.x0, mir.x1]))

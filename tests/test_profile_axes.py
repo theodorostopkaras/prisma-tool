@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as ap
+from prisma.ui.figures import grid_trends
 
 
 from prisma import constants
@@ -76,7 +76,7 @@ def test_rate_regime_flip_colours():
     const = dict(ax, heat={'Cosmic rays': np.ones(4), 'Photo-electric effect': np.full(4, 2.0)})
     att = dict(ax, heat={'Cosmic rays': np.array([3.0, 1, 1, 1]),
                          'Photo-electric effect': np.full(4, 2.0)})
-    fig = ap.fig_rate_regime_boundary(const, 'Cosmic rays', 'Photo-electric effect',
+    fig = grid_trends.fig_rate_regime_boundary(const, 'Cosmic rays', 'Photo-electric effect',
                                       data_atten=att, x_lim=(-17, -17))
     z_reg = np.asarray(fig.data[0].z, float)
     assert z_reg[0, 0] == 2 and (z_reg.ravel()[1:] == 0).all()   # orange: PE → CR
@@ -90,7 +90,7 @@ def test_heat_cool_axes_follow_grid_without_zeta():
     assert 'crir' not in (x, y) and x != y
     data = dict(x=np.tile([0.0, 1.0], 2), y=np.repeat([3.0, 4.0], 2), x_key='mass',
                 y_key='density', heat={'Cosmic rays': np.ones(4)}, cool={'CO': np.ones(4)})
-    fig = ap.fig_absolute_heating_cooling_vs_crir(data, [3.0, 4.0])
+    fig = grid_trends.fig_absolute_heating_cooling_vs_crir(data, [3.0, 4.0])
     titles = [fig.layout[a].title.text or '' for a in fig.layout if a.startswith('xaxis')]
     assert any('M' in t for t in titles) and not any('\u03B6' in t for t in titles)
     assert not any('\u03B6' in (a.text or '') for a in fig.layout.annotations)

@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import app as ap  # noqa: E402
+from prisma.ui.figures import grid_trends
 from prisma import constants
 from prisma.core import grid_access
 from prisma.core import grid_scan
@@ -66,7 +67,7 @@ def test_shares_follow_density_and_stacks_close(tmp_path):
     assert np.allclose(destr['shares']['CO → C'], 1.0)
 
     panel = float(form['y'][0])
-    fig = ap.fig_reaction_shares_vs_param(form, destr, [panel], 'CO', top_n=1)
+    fig = grid_trends.fig_reaction_shares_vs_param(form, destr, [panel], 'CO', top_n=1)
     names = {tr.name for tr in fig.data}
     assert {'A → CO', 'B → CO'} <= names  # each is the top-1 reaction in one model
     tops = [tr for tr in fig.data if tr.name == 'Other' and tr.fill]
@@ -77,7 +78,7 @@ def test_every_area_has_a_legend_box_and_legends_fit():
     shares = {f'R{i}': np.full(2, 1.0 / 30) for i in range(30)}
     data = dict(x=np.array([3.0, 4.0]), y=np.zeros(2), x_key='density', y_key='crir',
                 shares=shares)
-    fig = ap.fig_reaction_shares_vs_param(data, data, [0.0], 'CO', top_n=30)
+    fig = grid_trends.fig_reaction_shares_vs_param(data, data, [0.0], 'CO', top_n=30)
     boxes = [tr for tr in fig.data if tr.mode == 'markers']
     assert {tr.fillcolor for tr in fig.data if tr.fill} <= {b.marker.color for b in boxes}
     named = [b.marker.color for b in boxes if b.name != 'Other']
@@ -114,7 +115,7 @@ def test_partner_grouping_sums_reactions_with_the_same_partner():
 def test_lines_style_draws_no_fills_and_one_legend_entry_per_label():
     data = dict(x=np.array([2.0, 3.0]), y=np.zeros(2), x_key='density', y_key='crir',
                 shares={'A': np.array([0.6, 0.2]), 'B': np.array([0.4, 0.8])})
-    fig = ap.fig_reaction_shares_vs_param(data, data, [0.0], 'CO', top_n=2, style='lines')
+    fig = grid_trends.fig_reaction_shares_vs_param(data, data, [0.0], 'CO', top_n=2, style='lines')
     assert not any(tr.fill for tr in fig.data)
     shown = [(tr.legend, tr.name) for tr in fig.data if tr.showlegend]
     assert len(shown) == len(set(shown)) == 6  # A, B, Other in each of the two legends
@@ -136,7 +137,7 @@ def test_family_profiles_local_shares_and_abundance(tmp_path, monkeypatch):
     assert np.allclose(lo['local']['A → CO'], 0.75)  # A:B = 3:1 at low n
     assert np.allclose(lo['x'], 3e-4 / 2.0)  # x = n/n_H
     assert np.allclose(lo['ctx'], 2 * 0.25 * av / 2.0)  # f_H2 = 2 n(H2)/n_H
-    fig = ap.fig_family_profiles(fam, 'CO', 'formation')
+    fig = grid_trends.fig_family_profiles(fam, 'CO', 'formation')
     assert {tr.name for tr in fig.data if tr.legend == 'legend2'} == {'A → CO', 'B → CO'}
 
 
@@ -154,7 +155,7 @@ def test_colavg_is_column_over_clump_column(monkeypatch):
 def test_grid_trend_one_sorted_line_per_value():
     data = dict(x=np.array([2.0, 1.0, 1.0, 2.0]), line=np.array([3.0, 3.0, 4.0, 4.0]),
                 val=np.array([2e-5, 1e-5, 3e-5, 4e-5]))
-    fig = ap.fig_grid_trend(data, 'colavg:CO', 'fuv', 'density')
+    fig = grid_trends.fig_grid_trend(data, 'colavg:CO', 'fuv', 'density')
     assert len(fig.data) == 2
     assert list(fig.data[0].x) == [1.0, 2.0] and np.allclose(fig.data[0].y, [1e-5, 2e-5])
 

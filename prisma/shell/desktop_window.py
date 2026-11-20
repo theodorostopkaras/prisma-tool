@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))  # repo root (holds app.py)
-ICON = os.path.join(ROOT, 'assets', 'prisma_logo.png')
+ICON = os.path.join(ROOT, 'prisma', 'ui', 'assets', 'prisma_logo.png')
 # X11 window class of the PRISMA window (Qt takes it from this script's name);
 # the menu entry names it so the dock groups the open window under its icon.
 WM_CLASS = os.path.basename(__file__)

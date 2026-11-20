@@ -14,6 +14,7 @@ import os
 import sys
 
 import app as ap
+from prisma.ui.callbacks import load
 
 
 from prisma import constants
@@ -56,7 +57,7 @@ def main():
     print('    varying axes       :', varying or '(single model point)')
 
     print('\n[3] apply_plot_theme -> axis/colormap controls visibility')
-    out = ap.apply_plot_theme('light', True, 0)
+    out = load.apply_plot_theme('light', True, 0)
     axis_style = out[4]
     visible = axis_style.get('display') != 'none'
     print('    controls visible   :', visible, f'(display={axis_style.get("display")!r})')

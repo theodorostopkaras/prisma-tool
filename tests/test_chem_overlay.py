@@ -4,7 +4,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as ap
+from prisma.core import grid_naming as gn
+from prisma.ui.callbacks import load
 
 
 from prisma import constants
@@ -22,7 +23,7 @@ def _boot_chem_only(primary_files, primary_phys, overlay_files, overlay_phys):
         'files': primary_files,
         'by_non_atten': {k[: constants.N_PARAMS - 1]: v for k, v in primary_files.items()},
         'axis_tokens': ga.order_axis_tokens_physically(
-            ap.gn.axis_tokens_from_tuples(primary_files.keys())),
+            gn.axis_tokens_from_tuples(primary_files.keys())),
         'species': ['CO'],
         'phys_by_path': {v: dict(PHYS, **primary_phys.get(v, {})) for v in primary_files.values()},
     }
@@ -31,7 +32,7 @@ def _boot_chem_only(primary_files, primary_phys, overlay_files, overlay_phys):
         'files': overlay_files,
         'by_non_atten': {k[: constants.N_PARAMS - 1]: v for k, v in overlay_files.items()},
         'axis_tokens': ga.order_axis_tokens_physically(
-            ap.gn.axis_tokens_from_tuples(overlay_files.keys())),
+            gn.axis_tokens_from_tuples(overlay_files.keys())),
         'species': ['CO'],
         'phys_by_path': {v: dict(PHYS, **overlay_phys.get(v, {})) for v in overlay_files.values()},
         'for_primary': {},
@@ -74,7 +75,7 @@ def test_overlay_map_not_same_as_primary():
 
 def test_chem_only_shows_axis_controls():
     state._grid = {'chem_only': True, 'simline_only': False}
-    out = ap.apply_plot_theme('light', True, 0)
+    out = load.apply_plot_theme('light', True, 0)
     axis_style = out[4]
     assert axis_style.get('display') != 'none'
 

@@ -7,7 +7,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import app as ap  # noqa: E402
+from prisma.core import chem_network
+from prisma.core import grid_naming as gn
 from prisma.ui.figures import grid_trends
 from prisma import constants
 from prisma.core import grid_access
@@ -45,7 +46,7 @@ def _boot(tmp_path):
         'directory': str(tmp_path), 'files': files,
         'by_non_atten': {k[:constants.N_PARAMS - 1]: v for k, v in files.items()},
         'axis_tokens': grid_access.order_axis_tokens_physically(
-            ap.gn.axis_tokens_from_tuples(files.keys())),
+            gn.axis_tokens_from_tuples(files.keys())),
         'species': ['CO'], 'labels': LABELS, 'phys_by_path': {},
     }
     state._chem_overlay = {}
@@ -161,7 +162,7 @@ def test_grid_trend_one_sorted_line_per_value():
 
 
 def test_process_type_grouping():
-    cn = ap.chem_network
+    cn = chem_network
     cases = {'H2 + CRP → H2+ + e-': 'Cosmic rays', 'CO + CRPHOT → C + O': 'Cosmic rays',
              'CO + PHOTON → C + O': 'Photo (hν)',
              'JCO + TH-DES → CO': 'Grain surface / desorption',

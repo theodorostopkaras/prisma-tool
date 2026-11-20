@@ -8,7 +8,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import app
+from prisma.ui.callbacks import spectra
 from prisma.ui.figures import cube as cube_figs
 from prisma.core import cube_helpers
 from test_cube_viewer import _sparse_otf_cube
@@ -29,7 +29,7 @@ def test_pv_cut_follows_velocity_window():
 
 def test_pv_cut_from_relayout():
     cur = [1.0, 0.0, -1.0, 0.0]
-    f = app.pv_cut_from_relayout
+    f = spectra.pv_cut_from_relayout
     assert f(None, cur) is None
     assert f({'xaxis.range[0]': 1}, cur) is None                     # zoom: ignore
     assert f({'shapes[0].x1': -0.5, 'shapes[0].y1': 0.2}, cur) == (1.0, 0.0, -0.5, 0.2)
@@ -66,7 +66,7 @@ def test_ppv_overlays_colour_and_align():
         assert c0 != c1
         assert abs(np.max(fig.data[1].y) - np.max(fig.data[0].y) - 0.5) < 1e-6
 
-        opts = app.update_cv_ppv_overlay_options(None, td, main, ['/elsewhere/x.fits'])
+        opts = spectra.update_cv_ppv_overlay_options(None, td, main, ['/elsewhere/x.fits'])
         vals = [o['value'] for o in opts]
         assert other in vals and main not in vals and '/elsewhere/x.fits' in vals
 

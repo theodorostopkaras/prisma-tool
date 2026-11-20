@@ -4,8 +4,11 @@
 photon-dominated-region model grids (**KOSMA-τ** and **Meudon** HDF5, one file per model,
 n_H × FUV × ζ, plus optional mass / metallicity / attenuation).
 
-- Entry point: `app.py` (layout + ~115 callbacks; very large — grep, never read whole)
-- Science modules at the repo root (see map below); styling in `assets/theme.css`, `plot_style.py`
+- Entry point: `app.py` — launcher only (CLI, `--install`, fork pool, run)
+- Code lives in `prisma/`: `core/` (science + I/O, never imports the UI), `ui/` (Dash:
+  `layout/<tab>.py`, `callbacks/<tab>.py`, `figures/`), `state.py` (server-side store,
+  always `state.<name>`), `constants.py`, `shell/`; styling in `prisma/ui/assets/theme.css`,
+  `prisma/plot_style.py`. Root = config, metadata, launcher only
 - Procedure docs: `docs/` (attenuation workflow, probe margin, good values)
 - Several modules are vendored from KoSens (`~/Desktop/Projects/Kosens_toolkit`); a bug
   found here may exist there too — mention it
@@ -18,7 +21,7 @@ n_H × FUV × ζ, plus optional mass / metallicity / attenuation).
 
 - PEP8, 4 spaces, max line length 99; `snake_case` / `CamelCase` / `UPPER_CASE`
 - Docstrings on public functions; type hints where useful
-- Computation lives in the modules; `app.py` callbacks stay thin glue
+- Computation lives in `prisma/core/`; callbacks (`prisma/ui/callbacks/`) stay thin glue
 - New dependencies go in `requirements.txt` in the same change
 
 ## Change discipline
@@ -72,7 +75,7 @@ Engineering roles use installed agents:
 
 | Task | Agent |
 |---|---|
-| Trace a flow across `app.py` callbacks and modules | `ecc:code-explorer` (or `Explore`) |
+| Trace a flow across callbacks and modules | `ecc:code-explorer` (or `Explore`) |
 | New module / module boundaries | `ecc:architect` |
 | Review any Python change | `ecc:python-reviewer` |
 | Swallowed errors, silent NaN / fallback paths | `ecc:silent-failure-hunter` |
@@ -92,7 +95,7 @@ needed — invoke the matching one for every change request:
 1. Classify: software (index, axis order, mask, dtype, key, callback id), numerical
    (interpolation, log/linear, NaN propagation), or physics/convention (formula, unit).
 2. Reproduce on the smallest grid/slice; find the root cause in the shared helper and grep
-   every caller (including `app.py` callbacks) before editing.
+   every caller (including `prisma/ui/callbacks/`) before editing.
 3. Fix once; add/extend a test in `tests/` that fails without the fix.
 4. Run tests; check the tab output is physically sensible.
 
@@ -107,12 +110,13 @@ needed — invoke the matching one for every change request:
 **Always invoke the `impeccable` and `design-taste-frontend` skills**
 (`.claude/skills/impeccable`, `.claude/skills/taste-skill`) for any request about how the app
 looks or for design ideas/critique — before proposing or editing anything.
-1. Find the component id in `app.py` and its rules in `assets/theme.css`.
-2. Use theme tokens and `plot_style.py`; keep ids and callback signatures stable.
+1. Find the component id in `prisma/ui/layout/<tab>.py` (or `components.py`) and its rules
+   in `prisma/ui/assets/theme.css`.
+2. Use theme tokens and `prisma/plot_style.py`; keep ids and callback signatures stable.
 3. Check both light and dark themes; never hide or clip data for looks.
 
 ### Refactor
-1. Map callers (modules + `app.py` callbacks/ids).
+1. Map callers (modules + callbacks/ids).
 2. Capture current outputs on a representative grid first.
 3. Small steps; outputs identical afterwards. Never mix refactor and physics change.
 
@@ -131,22 +135,29 @@ looks or for design ideas/critique — before proposing or editing anything.
 
 ## Context / token hygiene
 
-- `app.py` (~19k lines), `chem_network.py`, `map_fit.py`, `atten_compare.py` are large —
+- `chem_network.py`, `map_fit.py`, `atten_compare.py`, `ui/components.py` are large —
   grep before reading, read targeted slices
 - FITS / HDF5 / PNG files: reference by path, never load into context
 - Scratch scripts go in the session scratchpad, never the repo root
 
 ## Module map
 
+Paths under `prisma/`; the science modules below live in `prisma/core/`.
+
 | Module | Role |
 |---|---|
-| `app.py` | Dash layout, tabs, callbacks |
+| `app.py` | Launcher (CLI, `--install`, fork pool, server) |
+| `prisma/state.py`, `prisma/constants.py` | Server-side store; shared constants, `PARAM_DEFS` |
+| `core/grid_access.py`, `core/grid_scan.py` | Grid lookup / pairing; scanning grids from disk |
+| `core/profiles.py`, `core/grid_stats.py`, `core/reactions.py` | Profiles, integrated quantities, reaction data |
+| `core/slice_grids.py`, `core/probe_jobs.py` | 2-D slice data; probe / attenuation jobs |
+| `ui/layout/`, `ui/callbacks/`, `ui/figures/` | Per-tab layout, per-tab callbacks, Plotly figures |
 | `grid_naming.py` | Model filename decoding → grid axes |
 | `grid_interp.py` | Grid interpolation / resampling (KoSens3D-compatible) |
 | `grid_fit.py` | 3-D SIMLINE intensity cubes, FITS-map fitting |
 | `model_config.py` | PDR config JSON (Model setup tab) |
 | `chem_network.py` | Reaction ranking (Chemistry tab) |
-| `diag_chem.py` | Diagnose chemistry-only + overlay directory pairing |
+| `shell/diag_chem.py` | Diagnose chemistry-only + overlay directory pairing |
 | `transition_fronts.py`, `rgb_phase.py` | H/H₂, C⁺/C/CO fronts, RGB phase maps |
 | `line_catalog.py` | Molecular line identification in a frequency window |
 | `smli_labels.py`, `simline_spectra.py` | SIMLINE transition labels, PV FITS spectra |
@@ -154,4 +165,4 @@ looks or for design ideas/critique — before proposing or editing anything.
 | `probe_ranking.py` | CRIR probe scores, CR vs FUV dominance |
 | `map_fit.py`, `map_fit_extras.py` | Fit observed FITS maps to the grid |
 | `obs_spectrum_fits.py`, `cube_viewer.py` | Observed spectra, cube viewer |
-| `plot_style.py`, `assets/theme.css` | Figure fonts, design system |
+| `plot_style.py`, `ui/assets/theme.css` | Figure fonts, design system |

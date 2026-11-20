@@ -6,7 +6,8 @@ argument-hint: "<what to restructure>"
 
 Refactor following the CLAUDE.md "Refactor" workflow. Outputs must stay identical.
 
-1. **Map callers** in `app.py` (callbacks, component ids) and the modules. Use the
+1. **Map callers** in `prisma/ui/callbacks/` and `prisma/ui/layout/` (callbacks, component
+   ids) and the modules. Use the
    `ecc:code-explorer` agent when the target is used across several packages.
 2. **Design**: if the refactor changes module boundaries use the `ecc:architect` agent first.
    Never merge two similar functions without diffing their numerics.

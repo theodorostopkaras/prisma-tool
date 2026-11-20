@@ -9,7 +9,7 @@ Fix this bug following the CLAUDE.md "Bug investigation" workflow and analysis p
 1. **Classify** the bug: software (index, axis order, mask, dtype, key), numerical
    (interpolation, log/linear, NaN propagation, percentiles on few cells), or
    physics/convention (formula, unit, definition).
-2. **Locate the root cause.** If the faulty code path spans several modules (e.g. app.py
+2. **Locate the root cause.** If the faulty code path spans several modules (e.g. callbacks
    callbacks plus a helper module) and you cannot find all callers with one or two greps, use the
    `ecc:code-explorer` agent to trace the flow and list every caller.
 3. **If the output might be physically wrong rather than just broken** (unexpected trend,

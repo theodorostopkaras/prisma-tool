@@ -12,7 +12,7 @@ Investigate this discrepancy. Do not jump to a code fix.
 3. Use the `ism-physicist` agent for the expected value/trend from first principles.
 4. Use the `astrochemist` agent if a species abundance or chemistry pathway is involved.
 5. If the PRISMA code is suspected, trace it yourself (or with `ecc:code-explorer` for
-   paths across app.py and modules), then hand over to the `fix-bug` skill.
+   paths across callbacks and modules), then hand over to the `fix-bug` skill.
 6. Synthesize: cause, evidence, recommended next step (no change / comparison fix / code fix).
 
 The discrepancy: $ARGUMENTS

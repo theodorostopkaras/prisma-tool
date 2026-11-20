@@ -5,8 +5,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from prisma.ui import app_instance
 from prisma.ui import file_dialogs
+from prisma.ui.layout import build_layout
 
 
 def test_load_source_from_pick_file_uses_parent():
@@ -59,8 +59,7 @@ def test_browse_buttons_on_layout():
     assert 'obs-fits-path' in inputs
     assert 'cv-path' in inputs
     assert 'fit-output-dir' in inputs
-    layout = app_instance.app.layout
-    markup = str(layout)
+    markup = str(build_layout())
     for btn_id in ids:
         assert btn_id in markup
 

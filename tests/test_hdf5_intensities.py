@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import pytest
 
-import app as ap
+import dash
+from prisma.ui.callbacks import intensities
 from prisma.ui.figures import spectra
 
 from prisma import constants
@@ -172,9 +173,9 @@ def test_clear_grid_drops_grid_and_hdf5_intensities(monkeypatch):
     state._chem = {}
     grid_scan.scan_directory(MEUDON)
     assert state._grid and state._simline.get('from_hdf5')
-    monkeypatch.setattr(ap.dash, 'callback_context',
+    monkeypatch.setattr(dash, 'callback_context',
                         SimpleNamespace(triggered_id='btn-clear-grid'))
-    out = ap.handle_load(1, 1, MEUDON, [], 0, ['CO'], 'CO', 'CO')
+    out = intensities.handle_load(1, 1, MEUDON, [], 0, ['CO'], 'CO', 'CO')
     assert out[1] is False                     # grid-loaded
     assert state._grid == {} and state._simline == {}
     assert out[-12] == 1 and out[-11] == []    # simline-state bumped, species emptied

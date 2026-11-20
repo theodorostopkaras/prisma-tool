@@ -625,7 +625,7 @@ line above) and a link to the release notes. PRISMA asks GitHub once at start-up
 offline or without a newer release, nothing is shown. Only published releases
 count, not individual commits.
 
-**Publishing a release (maintainer):** set `__version__` in `update_check.py`
+**Publishing a release (maintainer):** set `__version__` in `prisma/shell/update_check.py`
 (e.g. `'1.1.0'`), commit, then `git tag v1.1.0 && git push origin v1.1.0`, and on
 GitHub open *Releases -> Draft a new release*, pick the tag, write what changed
 and publish. Drafts and pre-releases do not trigger the badge.
@@ -645,11 +645,39 @@ and publish. Drafts and pre-releases do not trigger the badge.
 
 ## Code layout
 
+The repo root holds only the launcher (`app.py`), config and metadata; the code
+lives in the `prisma/` package. Computation never imports the UI.
+
+```
+app.py                  launcher: CLI, --install, fork pool, run the server
+prisma/
+  state.py              server-side store (loaded grids, job results, caches)
+  constants.py          HDF5 paths, PARAM_DEFS, defaults, option lists
+  plot_style.py         figure fonts (shared by core and UI figures)
+  core/                 science and I/O, no Dash/Plotly UI code
+  ui/                   Dash UI
+    app_instance.py     the Dash app (serves ui/assets/)
+    layout/             build_layout() + one module per tab (tab_<name>())
+    callbacks/          one module per tab + common.py; importing registers them
+    figures/            Plotly figure builders, grouped by tab
+    components.py       layout building blocks (rows, panels, tab pages)
+    styles.py, options.py, file_dialogs.py, docs_panel.py
+    assets/             theme.css, JS, fonts, logo
+  shell/                native window, menu entry, update check, diag_chem
+```
+
+Science modules (`prisma/core/`):
+
 | Module | Role |
 |---|---|
-| `app.py` | Dash UI, callbacks, plotting |
-| `desktop_window.py` | Native app window (pywebview), menu entry (`--install`) |
-| `update_check.py` | Version number, GitHub release check |
+| `grid_access.py` | Filename / HDF5 parameter decoding, slice planes, model lookup for slider tokens, chemistry / SIMLINE pairing |
+| `grid_scan.py` | Build the main / overlay / chemistry / SIMLINE grids from directories |
+| `profiles.py`, `parallel_load.py` | Depth-profile reading; parallel (fork) model reading |
+| `grid_stats.py` | Per-model integrated quantities (columns, abundances, T_gas), heating/cooling helpers |
+| `reactions.py` | Reaction contributions, ranking, grid shares |
+| `slice_grids.py` | 2-D slice grids: grid scalars, contour data, resampling, RGB channels |
+| `abundance_pdf.py`, `axes.py`, `labels.py` | Abundance PDF data, depth-profile x axes, parameter/species labels |
+| `probe_jobs.py`, `cube_helpers.py`, `cr_profiles.py`, `spectra.py` | Probe / attenuation background jobs, cube-viewer helpers, CR profile data, spectrum helpers |
 | `grid_interp.py` | 2-D / 3-D grid resampling |
 | `grid_fit.py` | 3-D intensity cubes and FITS map fit |
 | `map_fit.py` | Core FITS-to-grid fitting (`fit_fits_maps_to_grids_3d`) |
@@ -662,6 +690,10 @@ and publish. Drafts and pre-releases do not trigger the badge.
 | `line_catalog.py` | Local 3 mm line list and optional CDMS / JPL queries |
 | `smli_labels.py` | Line transition label formatting |
 | `model_config.py` | JSON config scan and Model setup panel |
+
+App shell (`prisma/shell/`): `desktop_window.py` (native window, `--install` menu
+entry), `update_check.py` (version number, GitHub release check), `diag_chem.py`
+(`python -m prisma.shell.diag_chem <chem_dir> [<overlay_dir>]`).
 
 ## Export
 
@@ -679,5 +711,5 @@ and publish. Drafts and pre-releases do not trigger the badge.
   robustness.
 - State is held in a single server-side global (last loaded directory wins),
   matching the single-user, local-use design of the original tool. For a
-  multi-user deployment, move `_grid` / caches into `flask_caching` keyed by
-  session.
+  multi-user deployment, move `prisma/state.py` (`_grid`, caches) into
+  `flask_caching` keyed by session.

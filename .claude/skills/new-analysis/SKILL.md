@@ -13,7 +13,8 @@ Implement this following the CLAUDE.md "New analysis" workflow and analysis prio
 2. **Placement.** Search for existing helpers first. If the change needs a new module or touches more
    than ~3 public functions, use the `ecc:architect` agent for the placement before writing code.
 3. **Implement** with a docstring giving equation, units, validity range and approximations.
-   Keep computation out of `app.py` callbacks: put it in the module, call it from the callback.
+   Keep computation out of callbacks (`prisma/ui/callbacks/`): put it in `prisma/core/`, call it
+   from the callback.
 4. **Validate**: limiting cases and the expected direction of change when one parameter
    varies; add one small test in `tests/`.
 5. **Review**: use the `ecc:python-reviewer` agent on the diff, then `ecc:pr-test-analyzer`

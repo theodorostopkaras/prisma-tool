@@ -9,10 +9,10 @@ Implement this UI change following the CLAUDE.md "UI change" workflow.
 0. **Design direction**: invoke the `impeccable` skill (critique / polish / layout /
    colorize … as fits the request) and the `design-taste-frontend` skill first, and follow
    their guidance in the steps below.
-1. **Locate**: grep `app.py` for the tab / component id and the matching rules in
-   `assets/theme.css`; note the callbacks that read or write those ids.
+1. **Locate**: grep `prisma/ui/layout/` and `prisma/ui/components.py` for the tab /
+   component id and the matching rules in `prisma/ui/assets/theme.css`; note the callbacks that read or write those ids.
 2. **Design + implement** with the `ui-designer` agent: theme tokens from `theme.css`,
-   fonts from `plot_style.py`, existing classes/components, both light and dark themes.
+   fonts from `prisma/plot_style.py`, existing classes/components, both light and dark themes.
 3. **If the change touches what a figure shows** (axis ranges, colour-scale limits, units,
    which values are drawn), check with `ism-physicist` or `radio-astronomer` that nothing
    scientifically relevant is hidden or mislabelled.

@@ -6,8 +6,9 @@ import h5py
 import numpy as np
 import pytest
 
-import app
-
+from prisma.core import parallel_load
+from prisma.core import profiles
+from prisma import state
 pytestmark = [
     pytest.mark.skipif(not sys.platform.startswith('linux') or (os.cpu_count() or 1) < 2,
                        reason='reader pool needs Linux and at least 2 CPUs'),
@@ -27,24 +28,24 @@ def _write_models(tmp_path, n):
 
 
 def test_preload_matches_get_model(tmp_path, monkeypatch):
-    paths = _write_models(tmp_path, app._PARALLEL_MIN)
+    paths = _write_models(tmp_path, parallel_load._PARALLEL_MIN)
     bad = str(tmp_path / 'not_hdf5.hdf5')
     with open(bad, 'w') as fh:
         fh.write('broken')
-    monkeypatch.setattr(app, '_profile_cache', {})
-    app._start_load_pool(2)
-    assert app._LOAD_POOL is not None
+    monkeypatch.setattr(state, '_profile_cache', {})
+    parallel_load._start_load_pool(2)
+    assert state._LOAD_POOL is not None
     try:
-        app.preload_models(paths + [bad])
-        parallel = {p: app._profile_cache[p] for p in paths}
-        assert bad not in app._profile_cache  # left for get_model to raise
-        app._profile_cache.clear()
+        parallel_load.preload_models(paths + [bad])
+        parallel = {p: state._profile_cache[p] for p in paths}
+        assert bad not in state._profile_cache  # left for get_model to raise
+        state._profile_cache.clear()
         for p in paths:
-            seq = app.get_model(p)
+            seq = profiles.get_model(p)
             for key, val in seq.items():
                 np.testing.assert_array_equal(parallel[p][key], val)
         with pytest.raises(OSError):
-            app.get_model(bad)
+            profiles.get_model(bad)
     finally:
-        app._LOAD_POOL.shutdown()
-        app._LOAD_POOL = None
+        state._LOAD_POOL.shutdown()
+        state._LOAD_POOL = None

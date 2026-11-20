@@ -16,6 +16,11 @@ import sys
 import app as ap
 
 
+from prisma import constants
+from prisma.core import grid_access
+from prisma.core import grid_scan
+from prisma.core import labels
+from prisma import state
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     recursive = '--recursive' in sys.argv
@@ -29,25 +34,25 @@ def main():
     print('Running app module from :', os.path.abspath(ap.__file__))
     print('=' * 70)
 
-    ap.clear_main_grid()
-    ap.clear_chem()
+    grid_scan.clear_main_grid()
+    grid_scan.clear_chem()
 
     print(f'\n[1] scan_chem({primary_dir!r}, recursive={recursive})')
-    ch = ap.scan_chem(primary_dir, recursive=recursive)
+    ch = grid_scan.scan_chem(primary_dir, recursive=recursive)
     print('    files scanned      :', len(ch['files']))
     print('    species            :', ch['species'][:10], '...' if len(ch['species']) > 10 else '')
     print('    from HDF5 metadata :', ch.get('n_from_hdf5'), ' skipped:', ch.get('n_skipped'))
 
     print('\n[2] bootstrap_grid_from_chem()')
-    boot = ap.bootstrap_grid_from_chem()
+    boot = grid_scan.bootstrap_grid_from_chem()
     print('    bootstrapped       :', boot)
-    print('    _grid.chem_only    :', ap._grid.get('chem_only'))
-    print('    _grid.has_hdf5     :', ap._grid.get('has_hdf5'))
+    print('    _grid.chem_only    :', state._grid.get('chem_only'))
+    print('    _grid.has_hdf5     :', state._grid.get('has_hdf5'))
     if not boot:
         print('    !! Bootstrap FAILED -> no sliders/controls will show.')
         print('       (Is a line-intensity or HDF5 grid still loaded? Clear it first.)')
         return 2
-    varying = {k: v for k, v in ap._grid['axis_tokens'].items() if len(v) > 1}
+    varying = {k: v for k, v in state._grid['axis_tokens'].items() if len(v) > 1}
     print('    varying axes       :', varying or '(single model point)')
 
     print('\n[3] apply_plot_theme -> axis/colormap controls visibility')
@@ -58,26 +63,26 @@ def main():
 
     if overlay_dir:
         print(f'\n[4] scan_chem_overlay({overlay_dir!r}, recursive={recursive})')
-        ov = ap.scan_chem_overlay(overlay_dir, recursive=recursive)
+        ov = grid_scan.scan_chem_overlay(overlay_dir, recursive=recursive)
         print('    overlay files      :', len(ov['files']))
-        print('    for_primary pairs  :', len(ap._chem_overlay.get('for_primary') or {}))
+        print('    for_primary pairs  :', len(state._chem_overlay.get('for_primary') or {}))
 
         print('\n[5] primary vs overlay resolution at every grid point')
-        axes = ap._grid['axis_tokens']
+        axes = state._grid['axis_tokens']
         n_bad = n_same = n_ok = 0
-        for tok in ap._chem['files']:
+        for tok in state._chem['files']:
             vals = []
-            for d, p in enumerate(ap.PARAM_DEFS):
+            for d, p in enumerate(constants.PARAM_DEFS):
                 try:
                     vals.append(axes[p['key']].index(tok[d]))
                 except ValueError:
                     vals.append(0)
-            cf = ap.chem_file(vals)
-            cof = ap.chem_overlay_file(vals)
+            cf = grid_access.chem_file(vals)
+            cof = labels.chem_overlay_file(vals)
             if cof is None:
                 n_bad += 1
                 print(f'    NO OVERLAY  tok={tok}  primary={os.path.basename(cf or "?")}')
-            elif ap._same_data_path(cf, cof):
+            elif labels._same_data_path(cf, cof):
                 n_same += 1
                 print(f'    SAME FILE   tok={tok}  -> {os.path.basename(cf)}')
             else:

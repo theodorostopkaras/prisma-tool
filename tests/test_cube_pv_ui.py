@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import app
+from prisma.core import cube_helpers
 from test_cube_viewer import _sparse_otf_cube
 
 
@@ -76,7 +77,7 @@ def test_shown_fit_numbers_stay_auto():
     # user changed G2 peak to 3.0; everything else still shows the old fit
     cols = [[4.0, 3.0], [0.1, 2.0], [1.2, 0.8]]
     # regression: shown numbers must NOT become starting values (stale-guess bad fits)
-    assert app.user_guesses(cols, shown) == [[None, 3.0], [None, None], [None, None]]
+    assert cube_helpers.user_guesses(cols, shown) == [[None, 3.0], [None, None], [None, None]]
     new_fit = {'amp': [5.0, 2.9], 'v0': [0.3, 2.2], 'fwhm': [1.1, 0.9]}
     out, rec = app.guess_boxes_after_fit(new_fit, cols, shown)
     assert out[0] == [5.0, dash.no_update]          # user's 3.0 kept
@@ -84,7 +85,7 @@ def test_shown_fit_numbers_stay_auto():
     assert rec['amp'] == [5.0, None]
     # next round: the refreshed numbers are auto again
     cols2 = [[5.0, 3.0], [0.3, 2.2], [1.1, 0.9]]
-    assert app.user_guesses(cols2, rec) == [[None, 3.0], [None, None], [None, None]]
+    assert cube_helpers.user_guesses(cols2, rec) == [[None, 3.0], [None, None], [None, None]]
     # failed fit: auto boxes go empty, the user's number stays
     out, _ = app.guess_boxes_after_fit(None, cols2, rec)
     assert out[0] == [None, dash.no_update] and out[1] == [None, None]
@@ -92,7 +93,7 @@ def test_shown_fit_numbers_stay_auto():
     out, rec = app.guess_boxes_after_fit(new_fit, cols2, rec, reset=True)
     assert out[0] == [5.0, 2.9] and rec['amp'] == [5.0, 2.9]
     # first load: empty boxes, no record
-    assert app.user_guesses([[None], [''], [None]], None) == [[None], [None], [None]]
+    assert cube_helpers.user_guesses([[None], [''], [None]], None) == [[None], [None], [None]]
 
 
 def test_cube_fit_returns_values_for_boxes():

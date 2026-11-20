@@ -10,6 +10,11 @@ import pytest
 
 import app as ap
 
+from prisma import constants
+from prisma.core import grid_access
+from prisma.core import grid_scan
+from prisma.core import slice_grids
+from prisma import state
 SIMS = os.path.expanduser('~/Desktop/teo_extra_sims')
 MODEL = 'Model100_30_00_20_10_14_00'
 
@@ -17,24 +22,24 @@ MODEL = 'Model100_30_00_20_10_14_00'
 @pytest.mark.skipif(not os.path.isdir(os.path.join(SIMS, 'pdrgrid_hdf5')),
                     reason='teo_extra_sims not available')
 def test_hdf5_intensities_match_smli():
-    ap.scan_directory(os.path.join(SIMS, 'pdrgrid_hdf5'))
-    assert ap._simline.get('from_hdf5')
-    assert 'CO' in ap._simline['species']
-    tokens = next(t for t, p in ap._grid['files'].items() if MODEL in p)
+    grid_scan.scan_directory(os.path.join(SIMS, 'pdrgrid_hdf5'))
+    assert state._simline.get('from_hdf5')
+    assert 'CO' in state._simline['species']
+    tokens = next(t for t, p in state._grid['files'].items() if MODEL in p)
     for idef in ('jtemp', 'jerg'):
-        smli = ap.read_smli_file(os.path.join(
+        smli = grid_access.read_smli_file(os.path.join(
             SIMS, MODEL, 'simlineoutput', f'{idef}_{MODEL}_CO.smli'))
-        opts = ap._simline_transition_options('CO', idef)
+        opts = grid_access._simline_transition_options('CO', idef)
         assert [o['transition'] for o in opts[:3]] == [r['transition'] for r in smli[:3]]
-        got = [ap.get_smli_intensity(tokens, 'CO', idef, i) for i in range(3)]
+        got = [grid_access.get_smli_intensity(tokens, 'CO', idef, i) for i in range(3)]
         assert np.allclose(got, [r['intensity'] for r in smli[:3]], rtol=1e-4)
 
 
 def test_meudon_transition_labels():
-    assert ap._meudon_transition('v=0,J=2', 'v=0,J=1') == '2--1'
-    assert ap._meudon_transition('v=1,J=1', 'v=0,J=0') == '1_1--0_0'
-    assert ap._meudon_transition('El=3P,J=1', 'El=3P,J=0') == '1--0'
-    assert ap._meudon_transition('J=1,ka=1,kc=0', 'J=1,ka=0,kc=1') == '1_1_0--1_0_1'
+    assert grid_access._meudon_transition('v=0,J=2', 'v=0,J=1') == '2--1'
+    assert grid_access._meudon_transition('v=1,J=1', 'v=0,J=0') == '1_1--0_0'
+    assert grid_access._meudon_transition('El=3P,J=1', 'El=3P,J=0') == '1--0'
+    assert grid_access._meudon_transition('J=1,ka=1,kc=0', 'J=1,ka=0,kc=1') == '1_1_0--1_0_1'
 
 
 MEUDON = os.path.expanduser('~/Downloads/P154G3_n_r1e0n1e4A4e1_s_20.hdf5')
@@ -43,24 +48,26 @@ MEUDON = os.path.expanduser('~/Downloads/P154G3_n_r1e0n1e4A4e1_s_20.hdf5')
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_meudon_intensities_per_angle():
     import h5py
-    _, lines = ap._meudon_line_columns(MEUDON)
+    _, lines = grid_access._meudon_line_columns(MEUDON)
     col = {tr: c for tr, c, _nu in lines['CO']}['2--1']
     with h5py.File(MEUDON, 'r') as hf:
         want = {a: hf[f'Integrated quantities/Intensities/Line emission A{a}'][0, col]
                 for a in ('00', '60')}
-    ap._simline = {}
-    ap._hdf5_line_angle = None
-    ap.scan_directory(MEUDON)
-    assert ap._simline['idefs'] == ('jtemp', 'jerg') and ap._simline['angle'] == '00'
-    tokens = next(iter(ap._grid['files']))
-    idx = [o['transition'] for o in ap._simline_transition_options('CO', 'jerg')].index('2--1')
-    assert np.isclose(ap.get_smli_intensity(tokens, 'CO', 'jerg', idx), want['00'])
-    ap._hdf5_line_angle = '60'
-    ap._load_hdf5_simline()
-    assert np.isclose(ap.get_smli_intensity(tokens, 'CO', 'jerg', idx), want['60'])
+    state._simline = {}
+    state._hdf5_line_angle = None
+    grid_scan.scan_directory(MEUDON)
+    assert state._simline['idefs'] == ('jtemp', 'jerg') and state._simline['angle'] == '00'
+    tokens = next(iter(state._grid['files']))
+    opts = grid_access._simline_transition_options('CO', 'jerg')
+    idx = [o['transition'] for o in opts].index('2--1')
+    assert np.isclose(grid_access.get_smli_intensity(tokens, 'CO', 'jerg', idx), want['00'])
+    state._hdf5_line_angle = '60'
+    grid_scan._load_hdf5_simline()
+    assert np.isclose(grid_access.get_smli_intensity(tokens, 'CO', 'jerg', idx), want['60'])
     # K km/s from the erg value and the LAMDA frequency (CO 2-1, 230.538 GHz).
     expect = want['60'] * 2.99792458e10 ** 3 / (2 * 1.380649e-16 * 230.538e9 ** 3) / 1e5
-    assert np.isclose(ap.get_smli_intensity(tokens, 'CO', 'jtemp', idx), expect, rtol=1e-4)
+    got = grid_access.get_smli_intensity(tokens, 'CO', 'jtemp', idx)
+    assert np.isclose(got, expect, rtol=1e-4)
 
 
 def test_interpolation_analysis_rejects_single_row_slice():
@@ -72,21 +79,21 @@ def test_interpolation_analysis_rejects_single_row_slice():
 
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_single_meudon_model_sled():
-    ap._simline = {}
-    ap._hdf5_line_angle = None
-    ap.scan_directory(MEUDON)
-    fig = ap.fig_intensity_spectrum([0] * ap.N_PARAMS, ['CO'], 'jerg')
+    state._simline = {}
+    state._hdf5_line_angle = None
+    grid_scan.scan_directory(MEUDON)
+    fig = ap.fig_intensity_spectrum([0] * constants.N_PARAMS, ['CO'], 'jerg')
     assert fig.layout.xaxis.type == 'linear'  # INP frequencies
     assert np.allclose(list(fig.data[0].x[:2]), [115.271, 230.538], rtol=1e-4)
     assert np.all(np.isfinite(fig.data[0].y[:2]))
-    fig = ap.fig_intensity_spectrum([0] * ap.N_PARAMS, ['H2O'], 'jerg')
+    fig = ap.fig_intensity_spectrum([0] * constants.N_PARAMS, ['H2O'], 'jerg')
     assert fig.layout.xaxis.type == 'category'  # no INP file: plot vs transition
     assert np.all(np.isfinite(fig.data[0].y[:2]))
 
 
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_meudon_frequencies_from_lamda_files():
-    _, lines = ap._meudon_line_columns(MEUDON)
+    _, lines = grid_access._meudon_line_columns(MEUDON)
     freq = {sp: {tr: nu for tr, _c, nu in rows} for sp, rows in lines.items()}
     # Reference rest frequencies (GHz), CDMS / NIST.
     for sp, tr, ref in [('CO', '1--0', 115.2712), ('CO', '2--1', 230.5380),
@@ -110,18 +117,18 @@ def test_erg_to_k_kms_matches_simline():
     with h5py.File(path, 'r') as hf:
         for grp in ('co', 'cp', 'c', 'o'):
             ii = hf[f'SIMLINE output/{grp}/Integrated intensities']
-            got = [ap._erg_to_k_kms(i, nu) for i, nu in zip(ii['I_integrated'][()], ii['frequencies'][()])]
+            got = [grid_access._erg_to_k_kms(i, nu) for i, nu in zip(ii['I_integrated'][()], ii['frequencies'][()])]
             want = ii['T_integrated'][()]
             ok = want > 1e-6
             assert np.allclose(np.array(got)[ok], want[ok], rtol=1e-3), grp
-    assert np.isnan(ap._erg_to_k_kms(1e-6, np.nan))
+    assert np.isnan(grid_access._erg_to_k_kms(1e-6, np.nan))
 
 
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_meudon_spectrum_frequency_axis_conserves_flux():
-    ap._simline = {}
-    ap.scan_directory(MEUDON)
-    values = [0] * ap.N_PARAMS
+    state._simline = {}
+    grid_scan.scan_directory(MEUDON)
+    values = [0] * constants.N_PARAMS
     by_wl = ap.fig_ir_spectrum(values, 'wavelength', 'log').data[0]
     by_nu = ap.fig_ir_spectrum(values, 'frequency', 'log').data[0]
     # ∫ I_λ dλ [Å] equals ∫ I_ν dν [Hz]
@@ -133,7 +140,7 @@ def test_meudon_spectrum_frequency_axis_conserves_flux():
 @pytest.mark.skipif(not os.path.isdir(os.path.join(SIMS, 'pdrgrid_hdf5')),
                     reason='teo_extra_sims not available')
 def test_kosma_spectrum_columns_from_metadata():
-    spectra = ap.read_hdf5_spectrum(os.path.join(SIMS, 'pdrgrid_hdf5', MODEL + '.hdf5'))
+    spectra = slice_grids.read_hdf5_spectrum(os.path.join(SIMS, 'pdrgrid_hdf5', MODEL + '.hdf5'))
     spec = spectra[0]
     assert spec['name'] == 'IR Continuum/Spectrum Continuum large'
     assert np.allclose(spec['frequency_ghz'] * spec['wavelength_um'], 2.99792458e5, rtol=1e-6)
@@ -143,9 +150,9 @@ def test_kosma_spectrum_columns_from_metadata():
 
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_spectral_regimes_follow_x_axis():
-    ap._simline = {}
-    ap.scan_directory(MEUDON)
-    values = [0] * ap.N_PARAMS
+    state._simline = {}
+    grid_scan.scan_directory(MEUDON)
+    values = [0] * constants.N_PARAMS
     assert not ap.fig_ir_spectrum(values, 'wavelength').layout.shapes
     for axis in ('wavelength', 'frequency'):
         fig = ap.fig_ir_spectrum(values, axis, show_regimes=True)
@@ -160,13 +167,13 @@ def test_spectral_regimes_follow_x_axis():
 @pytest.mark.skipif(not os.path.isfile(MEUDON), reason='Meudon sample not available')
 def test_clear_grid_drops_grid_and_hdf5_intensities(monkeypatch):
     from types import SimpleNamespace
-    ap._simline = {}
-    ap._chem = {}
-    ap.scan_directory(MEUDON)
-    assert ap._grid and ap._simline.get('from_hdf5')
+    state._simline = {}
+    state._chem = {}
+    grid_scan.scan_directory(MEUDON)
+    assert state._grid and state._simline.get('from_hdf5')
     monkeypatch.setattr(ap.dash, 'callback_context',
                         SimpleNamespace(triggered_id='btn-clear-grid'))
     out = ap.handle_load(1, 1, MEUDON, [], 0, ['CO'], 'CO', 'CO')
     assert out[1] is False                     # grid-loaded
-    assert ap._grid == {} and ap._simline == {}
+    assert state._grid == {} and state._simline == {}
     assert out[-12] == 1 and out[-11] == []    # simline-state bumped, species emptied

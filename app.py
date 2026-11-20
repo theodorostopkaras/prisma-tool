@@ -65,10 +65,6 @@ import dash
 from dash import dcc, html, dash_table, Input, Output, State, ALL, MATCH
 from dash.exceptions import PreventUpdate
 
-# Enlarge every dropdown's open menu so more species/options are visible at once
-# (Dash defaults maxHeight to 200px, which only shows a few rows). Applies to all
-# dcc.Dropdown instances across every tab unless a call passes its own maxHeight.
-_DROPDOWN_MENU_MAX_HEIGHT = 360
 _OrigDropdown = dcc.Dropdown
 
 
@@ -100,43 +96,104 @@ from prisma.core import atten_compare as ac
 from prisma.core import transition_fronts as tf
 from prisma.core import ice_composition as ic
 from prisma.shell import update_check as uc
+from prisma import state
+from prisma.constants import (
+    _COMPACT_CBAR_X, _COMPACT_FIG_MARGIN, _COMPACT_XDOMAIN, _COMPACT_YDOMAIN, _COMPACT_YSPAN,
+    _CV_COL_HEIGHT, _CV_PPV_HEIGHT, _CV_SPEC_HEIGHT, _DROPDOWN_MENU_MAX_HEIGHT, _PARAM_IDX,
+    _PLANE_AXIS_SHORT, APP_MAX_WIDTH, AV_FLOOR, CHEM_DEFAULT_NREAC, CHEM_DEFAULT_SPECIES, COLORS,
+    COMPACT_FIG_HEIGHT, COMPACT_FIG_WIDTH, CONTOUR_DEFAULT_QUANTITY, CONTOUR_DIAGNOSTICS,
+    CR_ATTEN_XAXIS_OPTIONS, CUBE_LINECAT_OPTIONS, CUBE_MAP_METRIC_OPTIONS, CUBE_SPEC_MODE_OPTIONS,
+    CUBE_XAXIS_OPTIONS, DEFAULT_CONTOUR_PANEL_W, DEFAULT_CUBE_LINECAT, DEFAULT_CUBE_MAP_METRIC,
+    DEFAULT_CUBE_SPEC_MODE, DEFAULT_CUSTOM, DEFAULT_DIR, DEFAULT_ERROR_DECIMATION,
+    DEFAULT_ERROR_REL_THRESHOLD, DEFAULT_GRID_COLORMAP, DEFAULT_INTERP_METHOD, DEFAULT_INTERP_NX,
+    DEFAULT_INTERP_NY, DEFAULT_OBS_V_HIGH, DEFAULT_OBS_V_LOW, DEFAULT_PLOT_THEME,
+    DEFAULT_REACT_RANKING, ERROR_PANEL_CMAP, GRID_COLORMAP_OPTIONS, INT_CONTOUR_COLORS,
+    INT_EXTRA_CONTOUR_WIDTH, INT_OBS_BOUNDARY_JTEMP, INT_SPAGHETTI_BAND_OPACITY,
+    INT_SPAGHETTI_LINE_WIDTH, INTERP_METHOD_OPTIONS, N_PARAMS, NUM_INPUT_MAX, OBS_ROW_OPTIONS,
+    PARAM_DEFS, PLOT_THEMES, PROBE_COLOR_OPTIONS, PROBE_METRIC_OPTIONS, PROBE_QUANTITY_OPTIONS,
+    PROBE_TYPICAL_SPECIES, REACT_RANKING_OPTIONS, RGB_CHANNEL_COLORS, RGB_EXTRA_COLORS,
+    RGB_EXTRA_DEFAULT_SPECIES, RGB_GRID_TRANSITION_OPTIONS, RGB_INT_TRANSITION_OPTIONS,
+    SIMLINE_DEFAULT_IDEF, SIMLINE_DEFAULT_PV_QUANTITY, SIMLINE_DEFAULT_SPECIES,
+    SIMLINE_IDEF_OPTIONS, SIMLINE_MAPFIT_IDEF_OPTIONS, SIMLINE_PV_QUANTITY_OPTIONS, SLICE_PLANES,
+    UI_FONT, X_SHIFT_DIRECTION_OPTIONS, X_SHIFT_MATCH_RTOL, X_SHIFT_SCAN_DIRECTION
+)
+from prisma.core.axes import (
+    _DASH_CYCLE, _parse_grid_colorscale, _parse_plot_theme, _parse_x_min, _RATE_YLABEL,
+    _RATE_YLABEL_cooling, _RATE_YLABEL_heating, _REACT_YLABEL, _reaction_y_range, _temperature,
+    _theme_colors, _x_array, _x_raw, _XLABELS, _xvals, add_h_h2_vline, find_h_h2_transition
+)
+from prisma.core.grid_access import (
+    _chem_sample_path, _default_simline_transition, _grid_has_hdf5, _ie_plane_label,
+    _intensity_unit_label, _plane_by_slot, _plane_title_plain, _quantity_axis_label,
+    _simline_line_key_options, _simline_sample_path, _simline_transition_options,
+    _smli_transition_label, _sp_transition_options, _tokens_from_values, _varying_param_keys,
+    active_slice_planes, chem_file, current_file, pv_fits_path, read_smli_file, smli_file,
+    tot_col_dens_hdf5_key
+)
+from prisma.core.profiles import get_model
+from prisma.core.parallel_load import _start_load_pool, preload_models
+from prisma.core.labels import (
+    _atten_disp, _format_phys_number, _param_token_disp, _physical_param_value, _same_data_path,
+    build_marks, chem_overlay_file, format_species_html, get_chem_model
+)
+from prisma.core.grid_stats import (
+    _cell_edge_range, _cool_color, _COOL_NAME_DICT, _DISTINCT_PALETTE, _empty_panel_note,
+    _FAMILY_DASHES, _GAS_GRAIN_HEAT_LABEL, _group_shares, _HC_AXES, _hc_default_axes,
+    _hc_panel_titles, _hc_sym, _heat_color, _HEAT_NAME_DICT, _rate_column, _rate_total,
+    _REGIME_COLORS, _regime_diff_grid, _select_panel, _top_n_rate_channels, atten_mass_fraction,
+    species_abundance
+)
+from prisma.core.reactions import (
+    _grid_reaction_shares, _parse_react_ranking, _reaction_legend_label,
+    compute_reaction_contributions, get_reaction_data, select_top_reactions,
+    sort_reactions_by_ranking
+)
+from prisma.core.spectra import (
+    _C_UM_GHZ, _obs_fit_val_err, _pv_spectrum_hover_y, _pv_spectrum_ylabel, _run_obs_spectrum_fit,
+    SPECTRAL_REGIMES
+)
+from prisma.core.cube_helpers import (
+    _cv_channel_marks, _CV_CHMAP_COLS, _CV_CHMAP_ROW_PX, _cv_float, _cv_identify_window_lines,
+    _cv_map_metric, _cv_row_selection, _cv_spec_mode, _cv_velocity_window, _fit_guess_values,
+    _fmt_cv, _GUESS_KEYS, _is_auto_box, user_guesses
+)
+from prisma.core.slice_grids import (
+    _apply_zscale, _as_str_list, _axis_label_contour, _axis_plot_coords,
+    _build_intensity_line_contours, _contour_data_aspect, _default_rgb_grid_species,
+    _default_rgb_line_keys, _family_profiles, _first_str, _grid_heat_cool_dataframes,
+    _grid_rgb_transition_layers, _hc_x_title, _intensity_map_combos,
+    _intensity_rgb_transition_layers, _interp_config, _interp_for, _load_cv_cube, _load_model_pair,
+    _middle_token, _model_point_tokens, _native_abundance_grid, _native_intensity_grid,
+    _overlay_variants_for_sliders, _param_def, _parse_error_decimation, _parse_error_rel_threshold,
+    _parse_optional_float, _parse_rgb_conv_factors, _parse_shift_rtol, _parse_shift_scan_direction,
+    _parse_spaghetti_contour_spec, _quantity_label, _resolve_simline_line, _rgb_slice_title,
+    _shift_panel_colorbar_title, _slice_token_from_index, _token_list_from_sliders,
+    build_intensity_slice_grid, build_overlay_slice_grid, build_slice_grid,
+    build_slice_grids_for_quantities, find_nearest_contour_point, get_grid_scalar,
+    read_hdf5_spectrum
+)
+from prisma.core.cr_profiles import (
+    _cr_atten_onset, _cr_atten_profile_curve, _cr_atten_profile_label, _filepath_for_tokens,
+    _plotly_log_range
+)
+from prisma.core.probe_jobs import (
+    _probe_axis_tokens, _probe_float_list, _probe_heatmap_default_species, _probe_snapshot,
+    _run_atten_impact_worker, _run_probe_ranking_worker
+)
+from prisma.core.abundance_pdf import (
+    _abundance_xy, _apdf_split_title, _apdf_split_value, _APDF_X, _apdf_x_raw, _APDF_YLABEL,
+    _binned_profile, _col_dens_profile_from_file, _grid_trend_data
+)
+from prisma.core.grid_scan import (
+    _load_hdf5_simline, _scan_status_note, bootstrap_grid_from_chem, bootstrap_grid_from_simline,
+    clear_chem, clear_chem_only_grid, clear_chem_overlay, clear_main_grid, clear_overlay,
+    clear_simline, clear_simline_only_grid, clear_simline_overlay, run_map_fit_job, scan_chem,
+    scan_chem_overlay, scan_directory, scan_overlay, scan_simline, scan_simline_hdf5,
+    scan_simline_overlay
+)
 
 
 # --- CLI ----------------------------------------------------------------------
-
-OBS_ROW_OPTIONS = [
-    {'label': ' Mean (all spectra / pixels)', 'value': 'mean'},
-    {'label': ' Peak region (bright half)', 'value': 'peak'},
-    {'label': ' Single row / pixel index', 'value': 'row'},
-]
-DEFAULT_OBS_V_LOW = -20.0
-DEFAULT_OBS_V_HIGH = 20.0
-DEFAULT_CUBE_MAP_METRIC = 'moment0'
-CUBE_MAP_METRIC_OPTIONS = [
-    {'label': ' Moment-0  ∫T dv  (K km/s)', 'value': 'moment0'},
-    {'label': ' Peak T  (K)', 'value': 'peak'},
-    {'label': ' Channel  (one spectral plane)', 'value': 'channel'},
-]
-CUBE_SPEC_MODE_OPTIONS = [
-    {'label': ' Pixel / region', 'value': 'pixel'},
-    {'label': ' Mean (whole map)', 'value': 'mean'},
-]
-DEFAULT_CUBE_SPEC_MODE = 'pixel'
-CUBE_XAXIS_OPTIONS = [
-    {'label': ' Velocity  (km/s)', 'value': 'velocity'},
-    {'label': ' Frequency  (GHz)', 'value': 'frequency'},
-]
-CUBE_LINECAT_OPTIONS = [
-    {'label': ' Local 3 mm catalog', 'value': 'local'},
-    {'label': ' CDMS (online)', 'value': 'cdms'},
-    {'label': ' JPL (online)', 'value': 'jpl'},
-    {'label': ' CDMS + JPL (online)', 'value': 'cdms+jpl'},
-]
-DEFAULT_CUBE_LINECAT = 'local'
-_CV_SPEC_HEIGHT = 360
-_CV_COL_HEIGHT = 688  # spectrum + gap + measurements; map column matches this
-_CV_PPV_HEIGHT = 540
-DEFAULT_DIR = ''
 
 
 parser = argparse.ArgumentParser(description="PRISMA - PDR Results Interactive Simulation Mapping & Analysis")
@@ -165,137 +222,7 @@ if args.install and __name__ == '__main__':
 
 # --- Constants ----------------------------------------------------------------
 
-MIN_AB = 1e-30                      # floor for log abundance plots
-MIN_RATE = 1e-40                    # floor for log heating/cooling rate plots
-AV_FLOOR = 1e-5                     # default x-axis minimum when A_V is plotted (mag)
-METADATA_PATH   = 'Metadata/Metadata'
-SPECIES_PATH    = 'Additional output/species involved'
-RELDENS_PATH    = 'Local quantities/Densities/Relative densities'
-DENS_PATH       = 'Local quantities/Densities/Densities'
-HEATING_PATH    = 'Local quantities/Auxiliary/Thermal balance/Heating rates'
-COOLING_PATH    = 'Local quantities/Auxiliary/Thermal balance/Cooling rates'
 
-# Chemistry (reaction-rate) grid: a separate set of HDF5 files, one per model,
-# named like ``chem_Model<tag>_DD_MM_FF_ZZ_CC_AA.hdf5``.  Per species they hold
-# formation/destruction rate matrices (n_depth x n_reactions).
-CHEM_GROUP   = 'Local quantities/Chemistry'        # parent group of per-species groups
-CHEM_POS     = 'Local quantities/Positions'        # av axis for chem data (col 0)
-CHEM_DEFAULT_SPECIES = 'CO'
-CHEM_DEFAULT_NREAC = 3                              # top-N reactions per depth point
-REACT_RANKING_OPTIONS = [
-    {'label': ' Fractional contribution (% of total rate)', 'value': 'fractional_contribution'},
-    {'label': ' Rate per X particle (s⁻¹)', 'value': 'mass_weighted_rate'},
-]
-DEFAULT_REACT_RANKING = 'fractional_contribution'
-
-SIMLINE_DEFAULT_SPECIES = 'CO'
-SIMLINE_DEFAULT_IDEF = 'jtemp'                      # jtemp, jerg, or tau
-# KoSens-style observational detection limit on jtemp intensity maps (K km/s).
-INT_OBS_BOUNDARY_JTEMP = 0.1
-INT_OBS_BOUNDARY_COLOR = 'red'
-INT_OBS_BOUNDARY_WIDTH = 2.5
-INT_EXTRA_CONTOUR_WIDTH = 1.5
-# Discrete palette for multi-level / spaghetti contours (Plotly tab20-like).
-INT_CONTOUR_COLORS = [
-    '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
-    '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf',
-    '#aec7e8', '#ffbb78', '#98df8a', '#ff9896', '#c5b0d5',
-    '#c49c94', '#f7b6d2', '#c7c7c7', '#dbdb8d', '#9edae5',
-]
-INT_SPAGHETTI_DEFAULT_ERROR_FRAC = 0.20
-INT_SPAGHETTI_LINE_WIDTH = 2.5
-INT_SPAGHETTI_BAND_OPACITY = 0.35
-SIMLINE_IDEF_OPTIONS = [
-    {'label': ' I [K km/s]  (jtemp)', 'value': 'jtemp'},
-    {'label': ' I [erg s\u207B\u00B9 cm\u207B\u00B2 sr\u207B\u00B9]  (jerg)', 'value': 'jerg'},
-    {'label': ' \u03c4  optical depth  (tau)', 'value': 'tau'},
-]
-SIMLINE_MAPFIT_IDEF_OPTIONS = [
-    o for o in SIMLINE_IDEF_OPTIONS if o['value'] in ('jtemp', 'jerg')
-]
-SIMLINE_PV_QUANTITY_OPTIONS = [
-    {'label': ' T<sub>mb</sub> [K]  (brightness temperature)', 'value': 'intensity'},
-    {'label': ' \u03c4  optical depth  (tau)', 'value': 'tau'},
-]
-SIMLINE_DEFAULT_PV_QUANTITY = 'intensity'
-
-# RGB phase-diagram defaults (KoSens ``plot_species_phase_diagram``).
-RGB_DEFAULT_GRID_SPECIES = ('C+', 'C', 'CO')
-RGB_CHANNEL_COLORS = (
-    {'label': 'Channel 1 (blue)', 'color': '#00008B'},
-    {'label': 'Channel 2 (green)', 'color': '#008000'},
-    {'label': 'Channel 3 (red)', 'color': '#D62728'},
-)
-# Extra abundance channels join the fractional total (KoSens adds JCO in grey).
-RGB_EXTRA_DEFAULT_SPECIES = ('JCO',)
-RGB_EXTRA_COLORS = ((0.502, 0.502, 0.502), (1.0, 0.75, 0.0), (0.0, 0.75, 0.75),
-                    (0.8, 0.2, 0.8), (0.55, 0.35, 0.15))
-RGB_GRID_TRANSITION_OPTIONS = [
-    {'label': ' H \u2194 H\u2082 (dashed)', 'value': 'hh2'},
-    {'label': ' C \u2194 CO (solid)', 'value': 'cco'},
-    {'label': ' CO \u2194 JCO (dash-dotted)', 'value': 'cojco'},
-]
-RGB_INT_TRANSITION_OPTIONS = [
-    {'label': ' H \u2194 H\u2082 from HDF5 abundances (dashed)', 'value': 'hh2'},
-    {'label': ' C \u2194 CO from line intensities (solid)', 'value': 'cco'},
-]
-
-# Attenuation x-shift matching (KoSens grid_attenuation_compare / plot_triple_grid_ratio)
-X_SHIFT_MATCH_RTOL = 0.02
-X_SHIFT_SCAN_DIRECTION = 'rightward_then_leftward'
-X_SHIFT_DIRECTION_OPTIONS = [
-    {'label': ' Rightward then leftward', 'value': 'rightward_then_leftward'},
-    {'label': ' Rightward only', 'value': 'rightward'},
-    {'label': ' Leftward only', 'value': 'leftward'},
-]
-
-# KoSens-style 2-D grid resampling (3d_grids.ipynb / grid_functions resample path)
-DEFAULT_INTERP_NY = 60
-DEFAULT_INTERP_NX = 60
-DEFAULT_INTERP_METHOD = 'linear'
-DEFAULT_INTERP_CLIP = False
-DEFAULT_CONTOUR_PANEL_W = 520
-# Square axes box (px) for every side-by-side Grid / Intensities / RGB panel.
-# Domains leave a right strip for the colorbar; figure size is derived so the
-# plotted box is exactly COMPACT_PLOT_BOX × COMPACT_PLOT_BOX pixels.
-COMPACT_PLOT_BOX = 400
-_COMPACT_FIG_MARGIN = dict(l=64, r=56, t=52, b=58)
-_COMPACT_XDOMAIN = [0.0, 0.84]   # ~16% reserved for colorbar
-_COMPACT_YDOMAIN = [0.0, 1.0]    # full paper height → square with x-domain span
-_COMPACT_XSPAN = _COMPACT_XDOMAIN[1] - _COMPACT_XDOMAIN[0]
-_COMPACT_YSPAN = _COMPACT_YDOMAIN[1] - _COMPACT_YDOMAIN[0]
-_COMPACT_CBAR_X = _COMPACT_XDOMAIN[1] + 0.015  # chi²-style: just right of the plot
-COMPACT_FIG_WIDTH = int(round(
-    _COMPACT_FIG_MARGIN['l'] + COMPACT_PLOT_BOX / _COMPACT_XSPAN
-    + _COMPACT_FIG_MARGIN['r']
-))
-COMPACT_FIG_HEIGHT = int(round(
-    _COMPACT_FIG_MARGIN['t'] + COMPACT_PLOT_BOX / _COMPACT_YSPAN
-    + _COMPACT_FIG_MARGIN['b']
-))
-# Page shell: wide enough for three compact panels side by side.
-APP_MAX_WIDTH = 'min(1920px, 98vw)'
-# Plot text sizes live in plot_style.py (PLOT_AXIS_FONT_SIZE, PLOT_TICK_FONT_SIZE, …).
-# Legacy alias used by a few non-compact figure paths.
-COMPACT_CONTOUR_PANEL_W = COMPACT_PLOT_BOX
-INTERP_METHOD_OPTIONS = [
-    {'label': ' Linear', 'value': 'linear'},
-    {'label': ' Cubic', 'value': 'cubic'},
-    {'label': ' Nearest', 'value': 'nearest'},
-    {'label': ' Spline', 'value': 'spline'},
-]
-GRID_COLORMAP_OPTIONS = [
-    {'label': ' Viridis', 'value': 'Viridis'},
-    {'label': ' Magma', 'value': 'Magma'},
-    {'label': ' Plasma', 'value': 'Plasma'},
-    {'label': ' Inferno', 'value': 'Inferno'},
-    {'label': ' Cividis', 'value': 'Cividis'},
-    {'label': ' Turbo', 'value': 'Turbo'},
-    {'label': ' Hot', 'value': 'Hot'},
-    {'label': ' Blues', 'value': 'Blues'},
-    {'label': ' YlOrRd', 'value': 'YlOrRd'},
-]
-DEFAULT_GRID_COLORMAP = 'Viridis'
 PLOT_THEME_OPTIONS = [
     {
         'label': html.Span([
@@ -312,2559 +239,31 @@ PLOT_THEME_OPTIONS = [
         'value': 'dark',
     },
 ]
-DEFAULT_PLOT_THEME = 'dark'
-# ponytail: Dash 4.2's Input stepper turns the value into NaN (blank box) when
-# ``min`` is set without ``max``; every bounded-below number input gets this
-# ceiling. Drop once fixed upstream (tests/test_number_inputs.py guards it).
-NUM_INPUT_MAX = 1e12
-PLOT_THEMES = {
-    'light': dict(
-        paper_bg='#ffffff',
-        plot_bg='#ffffff',
-        grid='#E4EBF5',
-        axis_line='#C2CDDD',
-        title='#0B2145',
-        font='#22314A',
-        muted='#5A6B85',
-        heading='#0B2145',
-        legend_bg='rgba(255,255,255,0.92)',
-        legend_border='#DDE4EE',
-        placeholder='#8FA0BC',
-        placeholder_plot='#F2F5FA',
-        contour_line='rgba(255,255,255,0.85)',
-        vline='rgba(11,33,69,0.45)',
-        controls_bg='#ffffff',
-        page_bg='#F2F5FA',
-        card_bg='#ffffff',
-        card_border='#DDE4EE',
-        input_bg='#ffffff',
-        input_border='#C2CDDD',
-        tab_border='#DDE4EE',
-        tab_bg='#ffffff',
-        tab_sel_bg='#EAF2FF',
-        accent='#1560CE',
-    ),
-    'dark': dict(
-        paper_bg='#18181B',
-        plot_bg='#141416',
-        grid='#27272A',
-        axis_line='#3F3F46',
-        title='#F4F4F5',
-        font='#D9DADC',
-        muted='#A1A1AA',
-        heading='#F4F4F5',
-        legend_bg='rgba(24,24,27,0.94)',
-        legend_border='#3F3F46',
-        placeholder='#A1A1AA',
-        placeholder_plot='#141416',
-        contour_line='rgba(255,255,255,0.35)',
-        vline='rgba(228,228,231,0.45)',
-        controls_bg='#18181B',
-        page_bg='#0F0F11',
-        card_bg='#18181B',
-        card_border='#27272A',
-        input_bg='#131316',
-        input_border='#3F3F46',
-        tab_border='#27272A',
-        tab_bg='#141416',
-        tab_sel_bg='#18181B',
-        accent='#FFC93C',
-    ),
-}
-UI_FONT = "'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
-DEFAULT_ERROR_DECIMATION = 2
-DEFAULT_ERROR_REL_THRESHOLD = 0.01
 ERROR_METRIC_OPTIONS = [
     {'label': html.Span('Relative (%)', className='seg-opt'), 'value': 'relative'},
     {'label': html.Span('Absolute', className='seg-opt'), 'value': 'absolute'},
 ]
-ERROR_PANEL_CMAP = 'RdYlGn_r'
 
-# Internal HDF5 metadata field keys (KOSMA-tau convention).
-KEY_AV    = 'av'             # visual extinction profile (Positions, col 0)
-KEY_NH    = 'protdens'       # proton/H nucleus density profile (Gas state, col 0)
-KEY_TGAS  = 'tgas'           # gas temperature  (Gas state, col 2)
-KEY_TDUST = 'tdust'          # dust temperature (Gas state, col 3)
-KEY_NELECTR = 'n_electr'     # electron density n(e-) (Densities)
-KEY_HEAT_CR = 'heatrate_cr'  # cosmic-ray heating component (Heating rates, col 3)
-KEY_COSRAY  = 'cosray'       # CR ionisation rate profile (Gas state)
-KEY_NH2_PROFILE = 'cd_prof_h2'  # H2 column-density profile (Local quantities)
-KEY_NHI_PROFILE = 'cd_prof_h'    # atomic-H column-density profile (Local quantities)
-KEY_RADIUS  = 'radius'       # radial profile (pc) for integrated abundances
 
-CR_ATTEN_XAXIS_OPTIONS = [
-    {'label': ' N<sub>H</sub> = N(H) + 2N(H₂) [cm⁻²]', 'value': 'nh2'},
-    {'label': ' A<sub>V</sub> [mag]', 'value': 'av'},
-]
-
-PC_TO_CM = 3.08567758128e18  # parsec to cm
-
-# Parameter definitions.  ``token_idx`` is the position of the value in the
-# underscore-split filename (Model<tag>_DD_MM_FF_ZZ_CC_AA -> indices 1..6).
-PARAM_DEFS = [
-    dict(key='density', token_idx=1, name='Density n_H',     unit='cm\u207B\u00B3',
-         color='#1f77b4', logscale=True, decode=lambda t: 10.0 ** (t / 10.0)),
-    dict(key='mass',    token_idx=2, name='Clump mass',      unit='M\u2299',
-         color='#9467bd', logscale=True, decode=lambda t: 10.0 ** (t / 10.0)),
-    dict(key='fuv',     token_idx=3, name='FUV field \u03C7', unit='Draine',
-         color='#ff7f0e', logscale=True, decode=lambda t: 10.0 ** (t / 10.0)),
-    dict(key='metal',   token_idx=4, name='Metallicity Z',   unit='Z\u2299',
-         color='#2ca02c', logscale=True, decode=lambda t: 10.0 ** ((t - 10.0) / 10.0)),
-    dict(key='crir',    token_idx=5, name='Cosmic-ray rate \u03B6', unit='s\u207B\u00B9',
-         color='#d62728', logscale=True, decode=lambda t: 10.0 ** (-t)),
-    dict(key='atten',   token_idx=6, name='Attenuation',     unit='',
-         color='#8c564b', logscale=False, decode=lambda t: float(t)),
-]
-N_PARAMS = len(PARAM_DEFS)
-_PARAM_IDX = {p['key']: i for i, p in enumerate(PARAM_DEFS)}
-
-# Three fixed UI slots; axes are assigned at load time from varying parameters.
-SLICE_PLANE_SLOT_IDS = ('dens-fuv', 'dens-crir', 'fuv-crir')
-_SLICE_PLANES_ACTIVE = None
-
-SLICE_PLANES = [dict(id=pid) for pid in SLICE_PLANE_SLOT_IDS]
-
-_PLANE_AXIS_SHORT = {
-    'density': ('n<sub>H</sub>', 'nH'),
-    'mass': ('M', 'M'),
-    'fuv': ('FUV \u03C7', 'FUV'),
-    'metal': ('Z', 'Z'),
-    'crir': ('\u03B6', '\u03B6'),
-    'atten': ('atten', 'atten'),
-}
-
-CONTOUR_DIAGNOSTICS = [
-    ('tgas', 'T<sub>gas</sub> (cloud edge)'),
-    ('tgas_col', 'T<sub>gas</sub> (column avg)'),
-    ('atten_mass_frac', 'f<sub>att</sub> (CR-attenuated mass fraction)'),
-    ('clump_column_N_H', 'N<sub>H</sub> = N(H) + 2N(H₂) + N(H⁺) (clump column)'),
-    ('tdust', 'T<sub>dust</sub> (cloud edge)'),
-    ('nh', 'n<sub>H</sub> (cloud edge)'),
-    ('xe', 'x<sub>e</sub> = n(e<sup>-</sup>)/n<sub>H</sub> (cloud edge)'),
-]
-CONTOUR_DEFAULT_QUANTITY = 'species:CO'
-
-COLORS = [
-    '#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
-    '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf',
-]
-
-DEFAULT_CUSTOM = ['HCO+', 'N2H+', 'O']
-PROBE_TYPICAL_SPECIES = (
-    'C+', 'C', 'CO', '13CO', 'C18O', 'HCO+', 'HCN', 'CN', 'N2H+',
-    'OH', 'H2O', 'CH', 'CH+', 'O', 'e-', 'H', 'H2',
-)
-PROBE_QUANTITY_OPTIONS = [
-    {'label': ' Clump-integrated X', 'value': 'rel_abund'},
-    {'label': ' Column density N', 'value': 'column_density'},
-    {'label': ' Line intensity', 'value': 'intensity'},
-]
 PROBE_FILTER_OPTIONS = [
     {'label': html.Span('species', className='seg-opt'), 'value': 'species'},
     {'label': html.Span('ratios', className='seg-opt'), 'value': 'ratios'},
     {'label': html.Span('both', className='seg-opt'), 'value': 'both'},
 ]
-PROBE_COLOR_OPTIONS = [
-    {'label': ' Relative quartile (this environment)', 'value': 'quartile'},
-    {'label': ' Absolute score band', 'value': 'absolute'},
-]
-PROBE_METRIC_OPTIONS = [
-    {'label': ' Probe score S', 'value': 'probe_score'},
-    {'label': ' Functional factor F', 'value': 'functional_factor'},
-    {'label': ' Variation factor V', 'value': 'variation_factor'},
-]
-
 
 
 # --- Server-side data store ---------------------------------------------------
 # Single global dict (last loaded directory wins).  For multi-user deployments
 # move this into flask_caching keyed by session.
 
-_grid = {}            # main grid (populated on load)
-_overlay = {}         # optional second grid (e.g. attenuated), overplotted
-_chem = {}            # optional chemistry (reaction-rate) grid
-_chem_overlay = {}    # optional overlay chemistry grid (comparison)
-_simline = {}         # optional SIMLINE (.smli) intensity grid
-_simline_overlay = {} # optional attenuated SIMLINE grid (intensity comparison)
-_hdf5_line_angle = None  # Meudon viewing angle token ('00'..'60') for HDF5 intensities
-_fit_results = {}     # last map-fit output (parameter maps + paths)
-_probe_results = {}   # last CRIR probe-ranking output (tables + 3-D cubes)
-_probe_job_lock = threading.Lock()
-_probe_progress = {
-    'running': False,
-    'frac': 0.0,
-    'message': '',
-    'error': None,
-    'token': 0,
-    'seen_token': 0,
-}
-_atten_results = {}   # last attenuation-impact run (pixel table, settings, workflow)
-_atten_progress = dict(_probe_progress)   # same job protocol, guarded by _probe_job_lock
-_fit_progress = dict(_probe_progress)     # Map fit progress bar, guarded by _probe_job_lock
-_model_config_summary = None  # scan of Models/**/config_files/*.json
-_field_map = {}       # field_key -> (hdf5_path, column_index)
-_profile_cache = {}   # filepath -> dict of profile arrays
-_reaction_cache = {}  # (filepath, species, mode) -> dict of reaction data
-_smli_cache = {}      # smli filepath -> list of transition rows
-_scalar_cache = {}    # (filepath, quantity) -> float
-_heat_components = []  # list of (label, column_index) for heating rates
-_cool_components = []  # list of (label, column_index) for cooling rates
-_cr_heat_idx = None    # column index of cosmic-ray heating in Heating rates
-
-
-def _dec(x):
-    return x.decode() if isinstance(x, bytes) else x
-
 
 # --- Grid scanning ------------------------------------------------------------
-
-def _sorted_axis_tokens(key, tokens):
-    """Sort filename tokens by decoded physical value (needed for CRIR: token↑ ⇒ ζ↓)."""
-    pdef = PARAM_DEFS[_PARAM_IDX[key]]
-    return sorted(set(tokens), key=lambda t: (pdef['decode'](t), t))
-
-
-def order_axis_tokens_physically(axis_tokens):
-    """Return axis_tokens with each axis ordered by ascending physical value."""
-    return {p['key']: _sorted_axis_tokens(p['key'], axis_tokens.get(p['key']) or [])
-            for p in PARAM_DEFS}
-
-
-def _tokens_for_path(store, path):
-    """Token tuple that maps to ``path`` in a scanned chemistry/HDF5 store."""
-    if not store or not path:
-        return None
-    for tok, p in (store.get('files') or {}).items():
-        if p == path:
-            return tuple(tok)
-    return None
-
-
-def _varying_param_keys(axis_tokens):
-    return [p['key'] for p in PARAM_DEFS if len(axis_tokens.get(p['key'], [])) > 1]
-
-
-def _fixed_param_keys(axis_tokens):
-    return [p['key'] for p in PARAM_DEFS if len(axis_tokens.get(p['key'], [])) == 1]
-
-
-def _plane_title_html(xk, yk):
-    xl, _ = _PLANE_AXIS_SHORT.get(xk, (xk, xk))
-    yl, _ = _PLANE_AXIS_SHORT.get(yk, (yk, yk))
-    return f'{xl} vs {yl}'
-
-
-def _plane_title_plain(xk, yk):
-    _, xp = _PLANE_AXIS_SHORT.get(xk, (xk, xk))
-    _, yp = _PLANE_AXIS_SHORT.get(yk, (yk, yk))
-    return f'{xp} vs {yp}'
-
-
-def _inactive_slot_planes():
-    return [dict(id=pid, x=None, y=None, slice=None, title='', active=False)
-            for pid in SLICE_PLANE_SLOT_IDS]
-
-
-def build_slice_planes(axis_tokens):
-    """Build up to three 2-D slice planes from whichever parameters vary."""
-    varying = _varying_param_keys(axis_tokens)
-    fixed = _fixed_param_keys(axis_tokens)
-    combos = []
-    n = len(varying)
-    if n >= 3:
-        v0, v1, v2 = varying[0], varying[1], varying[2]
-        combos = [(v0, v1, v2), (v0, v2, v1), (v1, v2, v0)]
-    elif n == 2:
-        sk = fixed[0] if fixed else varying[0]
-        combos = [(varying[0], varying[1], sk)]
-    elif n == 1:
-        others = [p['key'] for p in PARAM_DEFS if p['key'] != varying[0]]
-        if len(others) >= 2:
-            combos = [(varying[0], others[0], others[1])]
-
-    planes = []
-    for i, pid in enumerate(SLICE_PLANE_SLOT_IDS):
-        if i < len(combos):
-            xk, yk, sk = combos[i]
-            planes.append(dict(
-                id=pid, x=xk, y=yk, slice=sk,
-                title=_plane_title_html(xk, yk), active=True,
-            ))
-        else:
-            planes.append(dict(id=pid, x=None, y=None, slice=None, title='', active=False))
-    return planes
-
-
-def configure_slice_planes(axis_tokens):
-    """Assign slice-plane axes from the parameters that vary on disk."""
-    global _SLICE_PLANES_ACTIVE
-    _SLICE_PLANES_ACTIVE = build_slice_planes(axis_tokens)
-
-
-def active_slice_planes():
-    if _SLICE_PLANES_ACTIVE is not None:
-        return _SLICE_PLANES_ACTIVE
-    return _inactive_slot_planes()
-
-
-def _ie_plane_label(plane_id):
-    for p in active_slice_planes():
-        if p['id'] == plane_id and p.get('active'):
-            return _plane_title_plain(p['x'], p['y'])
-    return ''
-
-
-def _plane_by_slot(slot_id):
-    for p in active_slice_planes():
-        if p['id'] == slot_id:
-            return p
-    return dict(id=slot_id, active=False)
-
-
-def parse_filename(fname):
-    """Return a tuple of 6 encoded tokens (DD, MM, FF, ZZ, CC, AA) or None.
-
-    Works for both ``Model<tag>_DD_MM_FF_ZZ_CC_AA.hdf5`` and
-    ``Model<tag>_DD_MM_FF_ZZ_CC.hdf5`` (missing ``AA`` -> atten 0), plus
-    chemistry-grid ``chem_Model<tag>_…`` names.  Names that parse as numbers
-    but are physical values (e.g. ``n_H=100000`` instead of token ``50``)
-    return None so the HDF5 fallback can run.
-    """
-    stem = os.path.splitext(os.path.basename(fname))[0]
-    tokens = gn.parse_model_tokens_from_stem(stem)
-    if tokens is None or not gn.tokens_look_encoded(tokens):
-        return None
-    return tokens
-
-
-def _hdf5_cell_float(cell):
-    """Parse one HDF5 cell (numeric, bytes, or string) to float, or None."""
-    if cell is None:
-        return None
-    if isinstance(cell, (bytes, np.bytes_)):
-        text = cell.decode('utf-8', 'replace').strip()
-        if not text:
-            return None
-        try:
-            value = float(text)
-        except ValueError:
-            return None
-        return value if np.isfinite(value) else None
-    if isinstance(cell, str):
-        text = cell.strip()
-        if not text:
-            return None
-        try:
-            value = float(text)
-        except ValueError:
-            return None
-        return value if np.isfinite(value) else None
-    try:
-        value = float(cell)
-    except (TypeError, ValueError):
-        return None
-    return value if np.isfinite(value) else None
-
-
-def _hdf5_first_float(hf, path, idx):
-    """First (surface / initial) value of a metadata-mapped HDF5 column."""
-    try:
-        arr = np.asarray(hf[path][:])
-    except (KeyError, TypeError, OSError, ValueError):
-        return None
-    if arr.size == 0:
-        return None
-    if arr.ndim == 0:
-        return _hdf5_cell_float(arr.item())
-    if arr.ndim == 1:
-        if 0 <= int(idx) < arr.size:
-            value = _hdf5_cell_float(arr[int(idx)])
-            if value is not None:
-                return value
-        return _hdf5_cell_float(arr[0])
-    col = int(idx) if 0 <= int(idx) < arr.shape[1] else 0
-    return _hdf5_cell_float(arr[0, col])
-
-
-def _hdf5_wanted_field_map(hf, wanted):
-    """Map selected metadata keys to ``(dataset_path, column_index)``."""
-    field_map = {}
-    if METADATA_PATH not in hf:
-        return field_map
-    try:
-        md = hf[METADATA_PATH][:]
-    except (KeyError, TypeError, OSError):
-        return field_map
-    for row in md:
-        key = _dec(row[3])
-        if key not in wanted or key in field_map:
-            continue
-        group = _dec(row[0])
-        dset = _dec(row[1])
-        try:
-            idx = int(float(_dec(row[2])))
-        except (ValueError, TypeError):
-            continue
-        path = group.rstrip('/') + '/' + dset
-        field_map[key] = (path, idx)
-        if len(field_map) >= len(wanted):
-            break
-    return field_map
-
-
-_PDR_CONFIG_PATHS = ('Parameters/pdr_config.json', 'pdr_config.json')
-_PDR_CONFIG_KEY_MAP = {
-    'surface_density': 'density',
-    'radiation_field_strength': 'fuv',
-    'cosmic_ray_rate': 'crir',
-    'metallicity': 'metal',
-}
-_PDR_CONFIG_RE = re.compile(
-    r'"(surface_density|radiation_field_strength|cosmic_ray_rate|metallicity)"'
-    r'\s*:\s*([-+0-9.eE]+)'
-)
-
-
-def _pdr_config_physicals(hf):
-    """Fill missing grid params from an embedded ``pdr_config.json`` dataset."""
-    out = {}
-    ds = None
-    for path in _PDR_CONFIG_PATHS:
-        if path in hf:
-            ds = hf[path]
-            break
-    if ds is None:
-        return out
-    try:
-        arr = np.asarray(ds[()])
-    except (TypeError, OSError, ValueError):
-        return out
-    chunks = []
-    for cell in np.ravel(arr):
-        if isinstance(cell, (bytes, np.bytes_)):
-            chunks.append(cell.decode('utf-8', 'replace'))
-        else:
-            chunks.append(str(cell))
-    for raw_key, raw_val in _PDR_CONFIG_RE.findall('\n'.join(chunks)):
-        param = _PDR_CONFIG_KEY_MAP.get(raw_key)
-        if param is None or param in out:
-            continue
-        value = _hdf5_cell_float(raw_val)
-        if value is not None:
-            out[param] = value
-    return out
-
-
-def _hdf5_column_floats(hf, path, idx):
-    """Numeric values of one metadata-mapped column, or None."""
-    try:
-        arr = np.asarray(hf[path][:])
-    except (KeyError, TypeError, OSError, ValueError):
-        return None
-    if arr.size == 0:
-        return None
-    if arr.ndim == 0:
-        value = _hdf5_cell_float(arr.item())
-        return np.array([value], dtype=float) if value is not None else None
-    if arr.ndim == 1:
-        cells = arr
-    else:
-        col = int(idx) if 0 <= int(idx) < arr.shape[1] else 0
-        cells = arr[:, col]
-    values = [_hdf5_cell_float(cell) for cell in np.ravel(cells)]
-    values = [v for v in values if v is not None]
-    return np.asarray(values, dtype=float) if values else None
-
-
-def read_hdf5_grid_physicals(path):
-    """Physical grid (and extra) values from one KOSMA-τ HDF5 file.
-
-    Returns a dict with any of ``density``, ``mass``, ``fuv``, ``metal``,
-    ``crir``, plus extras ``av_max`` and ``radius`` when those columns exist.
-    Missing keys are omitted (not defaulted).
-    """
-    wanted = {
-        'protdens', 'cmass', 'metal', 'radm_ini', 'cosray', 'zeta_local', 'zeta',
-        'av', 'radius', 'distance',
-    }
-    phys = {}
-    try:
-        with h5py.File(path, 'r') as hf:
-            fmap = _hdf5_wanted_field_map(hf, wanted)
-            if 'protdens' in fmap:
-                phys['density'] = _hdf5_first_float(hf, *fmap['protdens'])
-            if 'cmass' in fmap:
-                phys['mass'] = _hdf5_first_float(hf, *fmap['cmass'])
-            if 'radm_ini' in fmap:
-                phys['fuv'] = _hdf5_first_float(hf, *fmap['radm_ini'])
-            if 'metal' in fmap:
-                phys['metal'] = _hdf5_first_float(hf, *fmap['metal'])
-            crir = None
-            if 'cosray' in fmap:
-                crir = _hdf5_first_float(hf, *fmap['cosray'])
-            for alt in ('zeta_local', 'zeta'):   # renamed KOSMA-τ ζ (KoSens fd03c61)
-                if crir is None and alt in fmap:
-                    crir = _hdf5_first_float(hf, *fmap[alt])
-            if crir is not None:
-                phys['crir'] = abs(crir)
-            for key, value in _pdr_config_physicals(hf).items():
-                if phys.get(key) is None:
-                    phys[key] = abs(value) if key == 'crir' else value
-            if 'av' in fmap:
-                av_col = _hdf5_column_floats(hf, *fmap['av'])
-                if av_col is not None and av_col.size:
-                    phys['av_max'] = float(np.nanmax(av_col))
-            radius_key = 'radius' if 'radius' in fmap else (
-                'distance' if 'distance' in fmap else None)
-            if radius_key:
-                rad_col = _hdf5_column_floats(hf, *fmap[radius_key])
-                if rad_col is not None and rad_col.size:
-                    radius = float(np.nanmax(rad_col))
-                    if radius > 1e15:
-                        radius = radius / PC_TO_CM
-                    phys['radius'] = radius
-    except OSError:
-        return {}
-    return {k: v for k, v in phys.items() if v is not None and np.isfinite(v)}
-
-
-def parse_tokens_from_hdf5(path):
-    """Encode grid tokens from KOSMA-τ HDF5 fields when the filename is nonstandard.
-
-    Returns ``(tokens, phys)`` or ``None``.  ``phys`` holds the actual HDF5
-    numbers used for display (not the rounded decoded tokens).
-    """
-    phys = read_hdf5_grid_physicals(path)
-    tokens = gn.physical_values_to_tokens(
-        density=phys.get('density'),
-        mass=phys.get('mass'),
-        fuv=phys.get('fuv'),
-        metal=phys.get('metal'),
-        crir=phys.get('crir'),
-    )
-    if tokens is None:
-        return None
-    return tokens, phys
-
-
-def _clean_rate_label(label, kind):
-    """Strip the 'Heating - ' / 'Cooling - ' prefix from a metadata label."""
-    for prefix in ('Heating - ', 'Cooling - ', 'Heating-', 'Cooling-'):
-        if label.startswith(prefix):
-            return label[len(prefix):]
-    return label
-
-
-def _species_name_from_density_label(label, key=''):
-    """Turn a Densities metadata label ``n(C+)`` into the species name ``C+``."""
-    text = str(label or '').strip()
-    match = re.match(r'^n\((.+)\)$', text)
-    if match:
-        name = match.group(1).strip()
-        if name in ('e-', 'e'):
-            return 'ELECTR'
-        return name
-    key = str(key or '').strip()
-    if key.startswith('n_') and key != 'n_electr':
-        return key[2:]
-    if key == 'n_electr':
-        return 'ELECTR'
-    return text or None
-
-
-def _add_isotope_caret(name):
-    """KoSens ``add_isotope_caret``: insert ``^`` before isotope mass numbers.
-
-    ``c18o`` → ``c^18o`` so the HDF5 key is ``cd_c^18o``; leading digits such as
-    ``13co`` stay as-is (``cd_13co``).
-    """
-    text = str(name or '')
-    parts = []
-    last = 0
-    for match in re.finditer(r'\d+', text):
-        start, end = match.span()
-        number = match.group()
-        parts.append(text[last:start])
-        if start > 0 and (
-            (len(number) == 3)
-            or (len(number) == 2 and int(number) >= 6)
-            or (len(number) == 1 and int(number) >= 6)
-        ):
-            if len(number) == 3:
-                parts.append(number[0] + '^' + number[1:])
-            else:
-                parts.append('^' + number)
-        else:
-            parts.append(number)
-        last = end
-    parts.append(text[last:])
-    return ''.join(parts)
-
-
-def tot_col_dens_hdf5_key(species):
-    """KoSens ``dens_names_translation`` key for total column density.
-
-    Metadata field ``cd_<name>`` in ``Integrated quantities/Column densities``
-    (e.g. CO → ``cd_co``, C+ → ``cd_cp``, C18O → ``cd_c^18o``).
-    """
-    name = str(species or '').lower().replace('-', '_').replace('+', 'p').replace('^', '')
-    if name in ('e', 'e-', 'electr'):
-        name = 'electr'
-    return 'cd_' + _add_isotope_caret(name)
-
-
-def _species_from_density_metadata(md):
-    """Species names ordered by Densities column index (older KOSMA-τ HDF5)."""
-    by_idx = {}
-    for row in md:
-        dset = _dec(row[1])
-        group = _dec(row[0])
-        if dset != 'Densities' or 'Column' in group:
-            continue
-        try:
-            idx = int(float(_dec(row[2])))
-        except (ValueError, TypeError):
-            continue
-        if idx in by_idx:
-            continue
-        name = _species_name_from_density_label(_dec(row[4]), _dec(row[3]))
-        if name:
-            by_idx[idx] = name
-    return [by_idx[i] for i in sorted(by_idx)]
-
-
-def _read_species_list(hf, md):
-    """Species names from ``species involved``, else Densities metadata labels."""
-    if SPECIES_PATH in hf:
-        try:
-            return [_dec(x[0]) for x in hf[SPECIES_PATH][:]]
-        except (KeyError, TypeError, OSError, ValueError):
-            pass
-    return _species_from_density_metadata(md)
-
-
-def build_structure(sample_file):
-    """Read metadata + species list from one representative file.
-
-    Returns
-    -------
-    field_map : dict   field_key -> (hdf5_internal_path, column_index)
-    species   : list[str]
-    heat_comp : list[(label, idx)]  heating-rate components
-    cool_comp : list[(label, idx)]  cooling-rate components
-    cr_idx    : int | None          column index of CR heating
-    """
-    field_map = {}
-    heat_comp, cool_comp = [], []
-    cr_idx = None
-    with h5py.File(sample_file, 'r') as hf:
-        md = hf[METADATA_PATH][:]
-        for row in md:
-            group = _dec(row[0])
-            dset = _dec(row[1])
-            key = _dec(row[3])
-            label = _dec(row[4])
-            try:
-                idx = int(float(_dec(row[2])))
-            except (ValueError, TypeError):
-                continue
-            path = group.rstrip('/') + '/' + dset
-            if key not in field_map:
-                field_map[key] = (path, idx)
-            if dset == 'Heating rates':
-                heat_comp.append((_clean_rate_label(label, 'h'), idx))
-                if key == KEY_HEAT_CR:
-                    cr_idx = idx
-            elif dset == 'Cooling rates':
-                cool_comp.append((_clean_rate_label(label, 'c'), idx))
-        species = _read_species_list(hf, md)
-    heat_comp.sort(key=lambda t: t[1])
-    cool_comp.sort(key=lambda t: t[1])
-    return field_map, species, heat_comp, cool_comp, cr_idx
-
-
-def _scan_status_note(n_from_hdf5=0, n_skipped=0):
-    """Short parenthetical for load-status lines."""
-    bits = []
-    if n_from_hdf5:
-        bits.append(f'{n_from_hdf5} from HDF5 metadata')
-    if n_skipped:
-        bits.append(f'{n_skipped} file(s) skipped')
-    return f'  ({"; ".join(bits)})' if bits else ''
-
-
-def _collect_hdf5_paths(source, recursive=False):
-    """Return ``(source, hdf5_paths)`` for a directory or a single HDF5 file."""
-    source = os.path.expanduser((source or '').strip())
-    if not source:
-        raise FileNotFoundError('No grid directory or HDF5 file specified.')
-    source = os.path.abspath(source)
-    if os.path.isfile(source):
-        if not source.lower().endswith(('.hdf5', '.h5')):
-            raise FileNotFoundError(f'Not an HDF5 file: {source!r}')
-        return source, [source]
-    if os.path.isdir(source):
-        paths = []
-        for ext in ('*.hdf5', '*.h5'):
-            pattern = os.path.join(source, '**', ext) if recursive \
-                else os.path.join(source, ext)
-            paths.extend(glob.glob(pattern, recursive=recursive))
-        paths = sorted(set(paths))
-        if not paths:
-            raise FileNotFoundError(f'No .hdf5 files found in {source!r}')
-        return source, paths
-    raise FileNotFoundError(f'Directory or HDF5 file not found: {source!r}')
-
-
-def _config_scan_root(source):
-    """Directory used to look up ``Models/**/config_files`` next to a grid."""
-    if os.path.isdir(source):
-        return source
-    return os.path.dirname(source) or source
-
-
-def _scan_files(directory, recursive):
-    """Return (source, files, axis_tokens, n_skipped, n_from_hdf5, phys_by_path).
-
-    ``directory`` may be a folder of models or a single ``.hdf5`` file.
-    Filenames that follow the encoded-token convention are used as-is (fast
-    path).  Anything else is opened and tagged from HDF5 metadata.
-    """
-    source, paths = _collect_hdf5_paths(directory, recursive)
-
-    files = {}
-    phys_by_path = {}
-    skipped = 0
-    n_from_hdf5 = 0
-    for path in paths:
-        tokens = parse_filename(path)
-        if tokens is None:
-            parsed = parse_tokens_from_hdf5(path)
-            if parsed is None:
-                skipped += 1
-                continue
-            tokens, phys = parsed
-            n_from_hdf5 += 1
-            if phys:
-                phys_by_path[path] = phys
-        files[tokens] = path
-    if not files:
-        raise ValueError(
-            'Found .hdf5 files but none had encoded <tag>_DD_MM_FF_ZZ_CC[_AA] '
-            'names or readable grid parameters (protdens / cmass / '
-            'radm_ini / metal / cosray).'
-        )
-
-    axis_tokens = {}
-    for d, p in enumerate(PARAM_DEFS):
-        axis_tokens[p['key']] = _sorted_axis_tokens(p['key'], {tok[d] for tok in files})
-    return source, files, axis_tokens, skipped, n_from_hdf5, phys_by_path
-
-
-def scan_directory(directory, recursive=False):
-    """Scan ``directory`` for per-model HDF5 files and build the main grid."""
-    global _grid, _field_map, _profile_cache
-    global _heat_components, _cool_components, _cr_heat_idx
-    global _model_config_summary, _probe_results
-
-    source, files, axis_tokens, skipped, n_from_hdf5, phys_by_path = _scan_files(
-        directory, recursive)
-    field_map, species, heat_comp, cool_comp, cr_idx = \
-        build_structure(next(iter(files.values())))
-
-    _profile_cache = {}
-    _scalar_cache = {}
-    _heatcool_crir_cache.clear()
-    _col_dens_profile_cache.clear()
-    _probe_results = {}
-    _field_map = field_map
-    _heat_components = heat_comp
-    _cool_components = cool_comp
-    _cr_heat_idx = cr_idx
-    _model_config_summary = mc.scan_model_configs(_config_scan_root(source))
-    _grid = dict(
-        directory=source,
-        files=files,
-        axis_tokens=axis_tokens,
-        species=species,
-        species_idx={s: i for i, s in enumerate(species)},
-        n_files=len(files),
-        n_skipped=skipped,
-        n_from_hdf5=n_from_hdf5,
-        phys_by_path=phys_by_path,
-        simline_only=False,
-        chem_only=False,
-        has_hdf5=True,
-    )
-    configure_slice_planes(axis_tokens)
-    _load_hdf5_simline()
-    return _grid
-
-
-def _load_hdf5_simline():
-    """Use intensities embedded in the main grid unless a .smli directory is loaded."""
-    global _simline, _smli_cache
-    if _simline and not _simline.get('from_hdf5'):
-        return
-    _smli_cache = {}
-    _simline = scan_simline_hdf5(_grid.get('files'), _grid.get('directory', ''))
-
-
-def scan_overlay(directory, recursive=False):
-    """Scan a second (e.g. attenuated) grid to be overplotted on the figures.
-
-    Matching to the main grid is done on every axis *except* attenuation, so an
-    attenuated counterpart (different AA tag) lines up with each main model.
-    """
-    global _overlay, _simline_overlay
-    source, files, axis_tokens, skipped, n_from_hdf5, phys_by_path = _scan_files(
-        directory, recursive)
-    # Index ignoring the attenuation token (last entry in PARAM order).
-    by_non_atten = {}
-    for tokens, path in files.items():
-        by_non_atten.setdefault(tokens[:N_PARAMS - 1], path)
-    _overlay = dict(
-        directory=source,
-        files=files,
-        by_non_atten=by_non_atten,
-        axis_tokens=axis_tokens,
-        n_files=len(files),
-        n_skipped=skipped,
-        n_from_hdf5=n_from_hdf5,
-        phys_by_path=phys_by_path,
-    )
-    if not _simline_overlay or _simline_overlay.get('from_hdf5'):
-        _simline_overlay = scan_simline_hdf5(files, source, build_by_non_atten=True)
-    return _overlay
-
-
-def clear_overlay():
-    global _overlay, _simline_overlay
-    _overlay = {}
-    if _simline_overlay.get('from_hdf5'):
-        _simline_overlay = {}
-
-
-def _tokens_from_values(values):
-    """Return the full token tuple for the current slider indices, or None."""
-    try:
-        return tuple(
-            _grid['axis_tokens'][PARAM_DEFS[d]['key']][int(values[d])]
-            for d in range(N_PARAMS)
-        )
-    except (IndexError, KeyError, TypeError):
-        return None
-
-
-def current_file(values):
-    """Map a list of slider indices (PARAM order) to a main-grid filepath."""
-    if not _grid:
-        return None
-    tokens = _tokens_from_values(values)
-    if tokens is None:
-        return None
-    return _grid['files'].get(tokens)
-
-
-def overlay_file(values):
-    """Find the overlay-grid file matching the current slider selection."""
-    if not _overlay:
-        return None
-    tokens = _tokens_from_values(values)
-    if tokens is None:
-        return None
-    # Prefer an exact match (same attenuation), else match all other axes.
-    return _overlay['files'].get(tokens) \
-        or _overlay['by_non_atten'].get(tokens[:N_PARAMS - 1])
-
-
-def _charge(token):
-    t = token.strip()
-    return t.count('+') - t.count('-') if t and t[-1] in '+-' else 0
-
-
-def _reaction_label(raw):
-    """Turn a metadata label 'Formation rate CO | A + B > C + D' into 'A + B \u2192 C + D'.
-
-    KOSMA-\u03c4 metadata drops the '+' of the last product ('HEH+ + H2 > HE + H3',
-    filed under H3+ formation), so a label one charge short on the right gets
-    it back; balanced labels are never touched.
-    """
-    txt = raw.split('|')[-1].strip() if '|' in raw else raw.strip()
-    txt = txt.replace(' > ', ' \u2192 ')
-    lhs, arrow, rhs = txt.partition(' \u2192 ')
-    if arrow and (sum(map(_charge, lhs.split(' + ')))
-                  - sum(map(_charge, rhs.split(' + ')))) == 1:
-        txt += '+'
-    return txt
-
-
-def build_chem_structure(sample_file):
-    """Read the reaction labels (per species, formation & destruction) once.
-
-    Returns
-    -------
-    species : list[str]   species that have a chemistry group
-    labels  : dict        species -> {'formation': [...], 'destruction': [...]}
-    """
-    labels = {}
-    with h5py.File(sample_file, 'r') as hf:
-        species = list(hf[CHEM_GROUP].keys()) if CHEM_GROUP in hf else []
-        md = hf[METADATA_PATH][:]
-    # Group metadata rows by their dataset name (col 1), keeping (idx, label).
-    by_dset = {}
-    for row in md:
-        dset = _dec(row[1])
-        if not (dset.startswith('Formation rates ') or dset.startswith('Destruction rates ')):
-            continue
-        try:
-            idx = int(float(_dec(row[2])))
-        except (ValueError, TypeError):
-            continue
-        by_dset.setdefault(dset, []).append((idx, _reaction_label(_dec(row[4]))))
-    for sp in species:
-        form = sorted(by_dset.get(f'Formation rates {sp}', []))
-        dest = sorted(by_dset.get(f'Destruction rates {sp}', []))
-        labels[sp] = {
-            'formation':   [lab for _, lab in form],
-            'destruction': [lab for _, lab in dest],
-        }
-    return species, labels
-
-
-def scan_chem(directory, recursive=False):
-    """Scan a chemistry (reaction-rate) grid directory."""
-    global _chem, _reaction_cache
-    source, files, axis_tokens, skipped, n_from_hdf5, phys_by_path = _scan_files(
-        directory, recursive)
-    species, labels = build_chem_structure(next(iter(files.values())))
-    by_non_atten = {}
-    for tokens, path in files.items():
-        by_non_atten.setdefault(tokens[:N_PARAMS - 1], path)
-    _reaction_cache = {}
-    clear_chem_overlay()
-    _chem = dict(
-        directory=source,
-        files=files,
-        by_non_atten=by_non_atten,
-        axis_tokens=axis_tokens,
-        species=species,
-        labels=labels,
-        n_files=len(files),
-        n_skipped=skipped,
-        n_from_hdf5=n_from_hdf5,
-        phys_by_path=phys_by_path,
-    )
-    return _chem
-
-
-def _chem_phys_signature(phys):
-    """Rounded (n_H, M, chi, Z, zeta) tuple for cross-grid chemistry matching."""
-    if not phys:
-        return None
-    sig = []
-    for key in ('density', 'mass', 'fuv', 'metal', 'crir'):
-        val = phys.get(key)
-        if val is None:
-            return None
-        try:
-            sig.append(round(float(val), 6))
-        except (TypeError, ValueError):
-            return None
-    return tuple(sig)
-
-
-def _chem_phys_match(a, b):
-    """Same model by (n_H, M, χ, Z, ζ), compared relatively (ζ ~ 1e-17 rounds to 0).
-
-    Chemistry HDF5 files carry no clump mass (no ``cmass`` field, none in their
-    ``pdr_config.json``), so mass is compared only when both sides have it.
-    """
-    for key in ('density', 'mass', 'fuv', 'metal', 'crir'):
-        va, vb = a.get(key), b.get(key)
-        if va is None or vb is None:
-            if key == 'mass':
-                continue
-            return False
-        try:
-            if not np.isclose(float(va), float(vb), rtol=1e-5, atol=0.0):
-                return False
-        except (TypeError, ValueError):
-            return False
-    return True
-
-
-def _chem_path_for_phys(store, phys):
-    """Chemistry file whose embedded physical parameters match ``phys``.
-
-    Only a unique match is returned: without mass in the chemistry files, two
-    models that differ only in mass cannot be told apart and get no file.
-    """
-    if not phys or not store:
-        return None
-    by_path = store.get('phys_by_path') or {}
-    hits = [p for p in set((store.get('files') or {}).values())
-            if by_path.get(p) and _chem_phys_match(phys, by_path[p])]
-    return hits[0] if len(hits) == 1 else None
-
-
-def _build_chem_overlay_map(primary, overlay):
-    """Map each primary chemistry token tuple to the best overlay HDF5 path."""
-    if not primary or not overlay:
-        return {}
-    by_phys = {}
-    for opath in set((overlay.get('files') or {}).values()):
-        sig = _chem_phys_signature((overlay.get('phys_by_path') or {}).get(opath))
-        if sig is not None:
-            by_phys.setdefault(sig, []).append(opath)
-    mapping = {}
-    for ptok, ppath in (primary.get('files') or {}).items():
-        path = _chem_path_for_store(overlay, ptok, allow_by_non_atten=True)
-        psig = _chem_phys_signature((primary.get('phys_by_path') or {}).get(ppath))
-        if psig is not None and psig in by_phys:
-            candidates = [p for p in by_phys[psig] if not _same_data_path(p, ppath)]
-            path = candidates[0] if candidates else by_phys[psig][0]
-        mapping[tuple(ptok)] = path
-    return mapping
-
-
-def _refresh_chem_overlay_map():
-    """Rebuild primary-token -> overlay-path map after chemistry loads."""
-    if not _chem or not _chem_overlay:
-        return
-    _chem_overlay['for_primary'] = _build_chem_overlay_map(_chem, _chem_overlay)
-
-
-def clear_chem():
-    global _chem, _reaction_cache
-    _chem = {}
-    _reaction_cache = {}
-    clear_chem_overlay()
-
-
-def scan_chem_overlay(directory, recursive=False):
-    """Scan a second chemistry grid to be overplotted (e.g. attenuated models)."""
-    global _chem_overlay, _reaction_cache
-    source, files, axis_tokens, skipped, n_from_hdf5, phys_by_path = _scan_files(
-        directory, recursive)
-    species, labels = build_chem_structure(next(iter(files.values())))
-    by_non_atten = {}
-    for tokens, path in files.items():
-        by_non_atten.setdefault(tokens[:N_PARAMS - 1], path)
-    _reaction_cache = {}
-    _chem_overlay = dict(
-        directory=source,
-        files=files,
-        by_non_atten=by_non_atten,
-        axis_tokens=axis_tokens,
-        species=species,
-        labels=labels,
-        n_files=len(files),
-        n_skipped=skipped,
-        n_from_hdf5=n_from_hdf5,
-        phys_by_path=phys_by_path,
-        for_primary={},
-    )
-    _refresh_chem_overlay_map()
-    return _chem_overlay
-
-
-def clear_chem_overlay():
-    global _chem_overlay, _reaction_cache
-    _chem_overlay = {}
-    _reaction_cache = {}
-
-
-def parse_smli_filename(fname):
-    """Parse ``{jtemp,jerg,tau}_<tag>_DD_MM_FF_ZZ_<species>.smli`` (or ``.smlc``).
-
-    Returns (quantity_key, full_tokens, file_key, species) or None.
-    ``file_key`` is the raw token run stored on disk (4–6 integers).
-    """
-    base = os.path.basename(fname)
-    if base.endswith('.smli'):
-        ext = '.smli'
-    elif base.endswith('.smlc'):
-        ext = '.smlc'
-    else:
-        return None
-
-    idef = core = None
-    for prefix, key in (('jtemp_', 'jtemp'), ('jerg_', 'jerg'), ('tau_', 'tau')):
-        if base.startswith(prefix):
-            idef, core = key, base[len(prefix):-len(ext)]
-            break
-    if idef is None:
-        return None
-
-    parts = core.split('_')
-    tag_idx = gn.find_model_tag_index(parts)
-    if tag_idx is None:
-        return None
-    n_tok = gn.param_token_count(parts, tag_idx)
-    if n_tok < gn.MIN_GRID_PARAMS:
-        return None
-    start = tag_idx + 1
-    try:
-        raw = tuple(int(parts[start + i]) for i in range(n_tok))
-    except (ValueError, IndexError):
-        return None
-    full = gn.expand_partial_tokens(raw)
-    if full is None:
-        return None
-
-    sp_start = tag_idx + 1 + n_tok
-    if sp_start >= len(parts):
-        return None
-    species = '_'.join(parts[sp_start:])
-    file_key = gn.simline_file_key(full, n_tok)
-    return idef, full, file_key, species
-
-
-def read_smli_file(path):
-    """Read one SIMLINE .smli file into a list of transition dicts."""
-    if path in _smli_cache:
-        return _smli_cache[path]
-    if '::' in path:
-        rows = _smli_cache[path] = _read_hdf5_simline_rows(path)
-        return rows
-    rows = []
-    with open(path, 'r', encoding='utf-8', errors='replace') as fh:
-        for line in fh:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split()
-            if len(parts) < 2:
-                continue
-            transition = parts[0]
-            if len(parts) >= 3:
-                try:
-                    freq = float(parts[1])
-                    intensity = float(parts[2])
-                except ValueError:
-                    continue
-            else:
-                freq = np.nan
-                try:
-                    intensity = float(parts[1])
-                except ValueError:
-                    continue
-            rows.append(dict(transition=transition, frequency=freq, intensity=intensity))
-    _smli_cache[path] = rows
-    return rows
-
-
-def _smli_transition_label(raw):
-    """Turn ``1--0`` into ``1-0`` for display."""
-    return str(raw).replace('--', '-')
-
-
-def scan_simline(directory, recursive=False):
-    """Scan a SIMLINE output directory for per-model ``.smli`` intensity files."""
-    global _simline, _smli_cache
-    _smli_cache = {}
-    _simline = _scan_simline_directory(directory, recursive, build_by_non_atten=True)
-    return _simline
-
-
-def scan_simline_overlay(directory, recursive=False):
-    """Scan an attenuated SIMLINE directory (matched to the main grid on non-atten axes)."""
-    global _simline_overlay, _smli_cache
-    _smli_cache = {}
-    _simline_overlay = _scan_simline_directory(directory, recursive, build_by_non_atten=True)
-    return _simline_overlay
-
-
-def _prefer_smli_path(existing, candidate):
-    """Prefer ``.smli`` over ``.smlc`` for the same model / species / idef key.
-
-    ``jtemp`` / ``jerg`` / ``tau`` select intensity units via the filename prefix;
-    when both extensions exist for one model, always keep the ``.smli`` table.
-    """
-    if not existing:
-        return candidate
-    cand_smli = candidate.lower().endswith('.smli')
-    exist_smli = existing.lower().endswith('.smli')
-    if cand_smli and not exist_smli:
-        return candidate
-    if exist_smli and not cand_smli:
-        return existing
-    return candidate
-
-
-def _scan_simline_directory(directory, recursive, build_by_non_atten=False):
-    directory = os.path.expanduser((directory or '').strip())
-    if not directory or not os.path.isdir(directory):
-        raise FileNotFoundError(f'Directory not found: {directory!r}')
-
-    pattern_smli = os.path.join(directory, '**', '*.smli') if recursive \
-        else os.path.join(directory, '*.smli')
-    pattern_smlc = os.path.join(directory, '**', '*.smlc') if recursive \
-        else os.path.join(directory, '*.smlc')
-    paths = sorted(set(glob.glob(pattern_smli, recursive=recursive))
-                 | set(glob.glob(pattern_smlc, recursive=recursive)))
-    if not paths:
-        raise FileNotFoundError(f'No .smli / .smlc files found in {directory!r}')
-
-    files = {}
-    by_non_atten = {}
-    skipped = 0
-    species_set = set()
-    transitions = {}
-    transition_paths = {}
-    filename_token_count = None
-    for path in paths:
-        parsed = parse_smli_filename(path)
-        if parsed is None:
-            skipped += 1
-            continue
-        idef, _full, file_key, species = parsed
-        if filename_token_count is None:
-            filename_token_count = len(file_key)
-        key = (file_key, species, idef)
-        chosen = _prefer_smli_path(files.get(key), path)
-        files[key] = chosen
-        if build_by_non_atten:
-            bn_key = (file_key[:N_PARAMS - 1], species, idef)
-            by_non_atten[bn_key] = _prefer_smli_path(by_non_atten.get(bn_key), path)
-        species_set.add(species)
-        tkey = (species, idef)
-        prev_tpath = transition_paths.get(tkey)
-        chosen_tpath = _prefer_smli_path(prev_tpath, path)
-        if chosen_tpath != prev_tpath:
-            transition_paths[tkey] = chosen_tpath
-            transitions[tkey] = _transition_option_rows(read_smli_file(chosen_tpath))
-
-    if not files:
-        raise ValueError('Found .smli / .smlc files but none matched the expected '
-                         'jtemp_/jerg_/tau_<tag>_DD_MM_FF_[ZZ]_<species> naming convention.')
-
-    out = dict(
-        directory=directory,
-        files=files,
-        filename_token_count=filename_token_count or gn.N_GRID_PARAMS,
-        species=sorted(species_set),
-        transitions=transitions,
-        n_files=len(files),
-        n_skipped=skipped,
-    )
-    pv_index, pv_transitions, pv_tau_index, pv_tau_transitions = ss.scan_pv_index(
-        directory, recursive=recursive)
-    out['pv_index'] = pv_index
-    out['pv_transitions'] = pv_transitions
-    out['pv_tau_index'] = pv_tau_index
-    out['pv_tau_transitions'] = pv_tau_transitions
-    out['n_pv_files'] = len(pv_index) + len(pv_tau_index)
-    if build_by_non_atten:
-        out['by_non_atten'] = by_non_atten
-    return out
-
-
-def _transition_option_rows(rows):
-    return [
-        dict(
-            idx=i,
-            transition=r['transition'],
-            frequency=r['frequency'],
-            label=_smli_transition_option_label(i, r['transition'], r['frequency']),
-            value=str(i),
-        )
-        for i, r in enumerate(rows)
-    ]
-
-
-# Newer KOSMA-τ HDF5 files embed the SIMLINE results; the values equal the
-# jtemp_/jerg_/tau_ .smli tables, so no erg -> K km/s conversion is needed.
-_HDF5_SIMLINE_GROUP = 'SIMLINE output'
-_HDF5_SIMLINE_COLUMNS = {'jtemp': 'T_integrated', 'jerg': 'I_integrated', 'tau': 'tau_integrated'}
-
-
-def _meudon_transition(upper, lower):
-    """``v=0,J=2`` / ``v=0,J=1`` -> ``2--1`` (drops ``v=0`` and equal ``El`` fields)."""
-    up = [f.split('=', 1) for f in upper.split(',')]
-    lo = [f.split('=', 1) for f in lower.split(',')]
-    if len(up) != len(lo) or any(len(f) != 2 for f in up + lo):
-        return f'{upper}--{lower}'
-    keep = [i for i, (u, l) in enumerate(zip(up, lo))
-            if not (u == l and (u[0].lower() == 'el' or u == ['v', '0']))]
-    return '_'.join(up[i][1] for i in keep) + '--' + '_'.join(lo[i][1] for i in keep)
-
-
-# Level energies (cm⁻¹) from the SIMLINE LAMDA files give Meudon line frequencies,
-# which the Meudon HDF5 does not store.  Frequencies come from the energies, not
-# the LAMDA FREQ column (``ch+.lamda`` lists E_u/k there).  Species without a
-# LAMDA file keep their legacy KoSens ``.INP`` file.
-_APP_DIR = os.path.dirname(os.path.abspath(__file__))
-_LEVEL_FILES = {
-    '13CO': 'lamda_files/13co.lamda', '13C+': 'lamda_files/13c+.lamda',
-    '13C': 'lamda_files/13cI_and_h2.lamda', '13CS': 'lamda_files/13cs.lamda',
-    'C17O': 'lamda_files/c17o.lamda', 'C18O': 'lamda_files/c18o.lamda',
-    'CH+': 'lamda_files/ch+.lamda', 'C+': 'lamda_files/c+_and_h2.lamda',
-    'C': 'lamda_files/cI_and_h2.lamda', 'CO': 'lamda_files/co.lamda',
-    'CS': 'lamda_files/cs.lamda', 'H13CN': 'lamda_files/h13cn.lamda',
-    'H13CO+': 'lamda_files/h13co+.lamda', 'HC18O+': 'lamda_files/hc18o+.lamda',
-    'HC3N': 'lamda_files/hc3n-h2.lamda', 'HCL': 'lamda_files/hcl.lamda',
-    'HCN': 'lamda_files/hcn.lamda', 'HCO+': 'lamda_files/hco+_h2.lamda',
-    'HCS+': 'lamda_files/hcs+.lamda', 'HNC': 'lamda_files/hnc.lamda',
-    'N2H+': 'lamda_files/n2h+.lamda', 'OCS': 'lamda_files/ocs-h2.lamda',
-    'O-H3O+': 'lamda_files/o-h3o+-h2.lamda', 'P-H3O+': 'lamda_files/p-h3o+-h2.lamda',
-    'O-NH3': 'lamda_files/o-nh3.lamda', 'P-NH3': 'lamda_files/p-nh3.lamda',
-    'OH': 'lamda_files/oh.lamda', 'O': 'lamda_files/oI-H2.lamda',
-    'SI+': 'lamda_files/si+.lamda', 'SI': 'lamda_files/si.lamda',
-    'S': 'lamda_files/s-h.lamda', 'SIO': 'lamda_files/sio_h2.lamda',
-    'SIS': 'lamda_files/SiS.lamda', 'SO2': 'lamda_files/so2.lamda',
-    'SO': 'lamda_files/SO_lowtemp.lamda',
-    '13C18O': 'inp_files/C13O18.INP', 'O-H2CO': 'inp_files/o-H2CO.INP',
-    'P-H2CO': 'inp_files/p-H2CO.INP', 'O-SIC2': 'inp_files/o-SiC2.INP',
-}
-_GHZ_PER_CM = 29.9792458
-
-
-@functools.lru_cache(maxsize=None)
-def _level_energies_by_j(species):
-    """``{J: E [cm⁻¹]}`` from the species' LAMDA (or legacy ``.INP``) file; ``{}`` if none.
-
-    J comes from the statistical weight g = 2J+1, not the label column, whose
-    format differs per file (``13cI_and_h2.lamda`` even labels J=0 as ``1``).
-    ponytail: levels sharing g (Λ-doublets, excited terms, hyperfine) keep the
-    lowest energy, so only simple rotors / ground-term fine structure are exact;
-    match on the label column if OH, OH+ or H2O frequencies are ever needed.
-    """
-    rel = _LEVEL_FILES.get(str(species).upper())
-    if not rel:
-        return {}
-    try:
-        with open(os.path.join(_APP_DIR, rel), encoding='utf-8', errors='replace') as fh:
-            lines = fh.read().splitlines()
-        if rel.endswith('.INP'):  # name / n_levels n_trans / id g E label
-            n = int(lines[1].split()[0])
-            rows = [(l.split()[1], l.split()[2]) for l in lines[2:2 + n]]
-        else:  # LAMDA numeric rows after the name: weight / n_levels / id E g J
-            data = [l.split() for l in lines if l.strip() and not l.lstrip().startswith('!')]
-            data = [r for r in data[1:] if re.match(r'^[-+]?[\d.]', r[0])]
-            n = int(data[1][0])
-            rows = [(r[2], r[1]) for r in data[2:2 + n]]
-        energies = {}
-        for g, e in rows:
-            j, e = (float(g) - 1) / 2, float(e)
-            if j not in energies or e < energies[j]:
-                energies[j] = e
-        return energies
-    except (OSError, IndexError, ValueError):
-        return {}
-
-
-def _meudon_level(level):
-    """``v=0,J=2`` -> ``(2.0, None)``; ``El=2P,J=3/2`` -> ``(1.5, '2P')``; None if unmatched."""
-    fields = dict(f.split('=', 1) for f in level.split(',') if '=' in f)
-    if 'J' not in fields or fields.get('v', '0') != '0':
-        return None
-    if set(fields) - {'v', 'J', 'El', 'F'}:  # hyperfine F folds onto the rotational level
-        return None
-    try:
-        return float(Fraction(fields['J'])), fields.get('El')
-    except (ValueError, ZeroDivisionError):
-        return None
-
-
-def _meudon_frequency(species, upper, lower):
-    """Line frequency [GHz] from molecular-data level energies, or NaN.
-
-    Only lines within one electronic term match: the data files hold the
-    J-resolved ground term, not excited terms such as C 1D.
-    """
-    up, lo = _meudon_level(upper), _meudon_level(lower)
-    if up is None or lo is None or up[1] != lo[1]:
-        return np.nan
-    energies = _level_energies_by_j(species)
-    e_up, e_lo = energies.get(up[0]), energies.get(lo[0])
-    if e_up is None or e_lo is None or e_up == e_lo:
-        return np.nan
-    return abs(e_up - e_lo) * _GHZ_PER_CM
-
-
-_MEUDON_LABEL_RE = re.compile(r'^I\((\S+) (.+)->(.+?)(?: angle \d+ deg)?\)?$')
-
-
-@functools.lru_cache(maxsize=256)
-def _meudon_line_columns(path):
-    """Meudon PDR ``Line emission A<angle>`` layout from HDF5 metadata.
-
-    Returns ``(angles, {species: [(raw_transition, column, GHz), ...]})``; every angle
-    dataset shares the same column order.  ``((), {})`` for other files.
-    """
-    angles, lines, first = set(), {}, None
-    try:
-        with h5py.File(path, 'r') as hf:
-            if METADATA_PATH not in hf:
-                return (), {}
-            md = hf[METADATA_PATH][:]
-    except OSError:
-        return (), {}
-    for row in md:
-        dset = _dec(row[1])
-        if not dset.startswith('Line emission A'):
-            continue
-        angles.add(dset[len('Line emission A'):])
-        first = first or dset
-        if dset != first:
-            continue
-        match = _MEUDON_LABEL_RE.match(_dec(row[4]).strip())
-        if not match:
-            continue
-        species = match.group(1).replace('_', '')
-        try:
-            col = int(float(_dec(row[2])))
-        except (ValueError, TypeError):
-            continue
-        upper, lower = match.group(2), match.group(3)
-        lines.setdefault(species, []).append(
-            (_meudon_transition(upper, lower), col, _meudon_frequency(species, upper, lower)))
-    return tuple(sorted(angles)), lines
-
-
-def _erg_to_k_kms(intensity, freq_ghz):
-    """erg cm⁻² s⁻¹ sr⁻¹ -> K km/s (Rayleigh-Jeans), as KoSens ``intensity_calc_to_K_km_per_s``.
-
-    ∫T dv = I c³ / (2 k ν³); NaN when the frequency is unknown.
-    """
-    c_cgs, k_cgs = 2.99792458e10, 1.380649e-16
-    nu = freq_ghz * 1e9
-    if not np.isfinite(nu) or nu <= 0:
-        return np.nan
-    return intensity * c_cgs ** 3 / (2.0 * k_cgs * nu ** 3) / 1e5
-
-
-def _read_hdf5_simline_rows(key):
-    """Transition rows for a virtual ``<hdf5 path>::<group>::<idef>`` key.
-
-    ``group`` is a KOSMA-τ ``SIMLINE output`` subgroup, or ``A<angle>/<species>``
-    for Meudon PDR line emission: erg cm⁻² s⁻¹ sr⁻¹ on disk (``jerg``), converted
-    to K km/s for ``jtemp`` with frequencies from ``lamda_files``.
-    """
-    path, grp, idef = key.rsplit('::', 2)
-    if '/' in grp:
-        angle, species = grp.split('/', 1)
-        lines = _meudon_line_columns(path)[1].get(species, [])
-        try:
-            with h5py.File(path, 'r') as hf:
-                values = np.ravel(hf[f'Integrated quantities/Intensities/Line emission {angle}'][0])
-        except (OSError, KeyError):
-            return []
-        convert = _erg_to_k_kms if idef == 'jtemp' else (lambda i, _nu: i)
-        return [dict(transition=t, frequency=nu, intensity=float(convert(values[c], nu)))
-                for t, c, nu in lines if c < values.size]
-    try:
-        with h5py.File(path, 'r') as hf:
-            ii = hf[f'{_HDF5_SIMLINE_GROUP}/{grp}/Integrated intensities']
-            labels = [_dec(x) for x in ii['transition_labels'][()]]
-            freqs = ii['frequencies'][()]
-            values = ii[_HDF5_SIMLINE_COLUMNS[idef]][()]
-    except (OSError, KeyError):
-        return []
-    return [dict(transition=t, frequency=float(f), intensity=float(v))
-            for t, f, v in zip(labels, freqs, values)]
-
-
-def scan_simline_hdf5(files, directory='', build_by_non_atten=False):
-    """SIMLINE store backed by the ``SIMLINE output`` group of grid HDF5 files.
-
-    Same shape as ``_scan_simline_directory``, so every intensity view works
-    unchanged.  Species / transitions come from one sample file (like
-    ``build_structure``); per-model rows are read lazily by ``read_smli_file``.
-    Returns ``{}`` when the files carry no intensities.
-    """
-    if not files:
-        return {}
-    sample = next(iter(files.values()))
-    groups, idefs, angles, angle = {}, tuple(_HDF5_SIMLINE_COLUMNS), (), None
-    try:
-        with h5py.File(sample, 'r') as hf:
-            if _HDF5_SIMLINE_GROUP in hf:
-                for grp, g in hf[_HDF5_SIMLINE_GROUP].items():
-                    if 'Integrated intensities' in g:
-                        groups[grp] = _dec(g.attrs.get('species', grp))
-    except OSError:
-        return {}
-    if not groups:
-        angles, lines = _meudon_line_columns(sample)
-        if lines:
-            angle = _hdf5_line_angle if _hdf5_line_angle in angles else angles[0]
-            groups = {f'A{angle}/{sp}': sp for sp in lines}
-            idefs = ('jtemp', 'jerg')  # no optical depths in Meudon output
-    if not groups:
-        return {}
-
-    out_files, by_non_atten, transitions = {}, {}, {}
-    for grp, species in groups.items():
-        for idef in idefs:
-            transitions[(species, idef)] = _transition_option_rows(
-                read_smli_file(f'{sample}::{grp}::{idef}'))
-            for tokens, path in files.items():
-                key = f'{path}::{grp}::{idef}'
-                out_files[(tuple(tokens), species, idef)] = key
-                if build_by_non_atten:
-                    by_non_atten.setdefault((tuple(tokens)[:N_PARAMS - 1], species, idef), key)
-
-    out = dict(
-        directory=directory or os.path.dirname(sample),
-        files=out_files,
-        filename_token_count=gn.N_GRID_PARAMS,
-        species=sorted(set(groups.values())),
-        transitions=transitions,
-        n_files=len(files),
-        n_skipped=0,
-        pv_index={}, pv_transitions={}, pv_tau_index={}, pv_tau_transitions={},
-        n_pv_files=0,
-        from_hdf5=True,
-        idefs=idefs,
-        angles=angles,
-        angle=angle,
-    )
-    if build_by_non_atten:
-        out['by_non_atten'] = by_non_atten
-    return out
-
-
-def clear_simline():
-    global _simline, _smli_cache
-    _simline = {}
-    _smli_cache = {}
-
-
-def clear_simline_overlay():
-    global _simline_overlay, _smli_cache
-    _simline_overlay = {}
-    _smli_cache = {}
-
-
-def _grid_has_hdf5():
-    """True when the main grid comes from an HDF5 structure scan (not chemistry/SIMLINE)."""
-    return bool(_grid and _grid.get('has_hdf5'))
-
-
-def _grid_is_virtual():
-    """True when parameter axes come from SIMLINE or chemistry, not an HDF5 grid."""
-    return bool(_grid and (_grid.get('simline_only') or _grid.get('chem_only')))
-
-
-def bootstrap_grid_from_chem():
-    """When no HDF5 grid is loaded, build a virtual parameter index from chemistry.
-
-    Same pattern as ``bootstrap_grid_from_simline``: ``_grid`` holds only
-    ``axis_tokens`` for the sliders; chemistry HDF5 paths live in ``_chem``.
-    Overlay chemistry stays in ``_chem_overlay`` (matched like HDF5 overlays).
-    """
-    global _grid
-    if not _chem or not _chem.get('files'):
-        return False
-    if _grid_has_hdf5():
-        return False
-    if _grid and not _grid.get('chem_only'):
-        return False
-
-    axis_tokens = order_axis_tokens_physically(dict(_chem['axis_tokens']))
-    species = list(_chem.get('species', []))
-    _grid = dict(
-        directory=_chem['directory'],
-        files={},
-        axis_tokens=axis_tokens,
-        species=species,
-        species_idx={s: i for i, s in enumerate(species)},
-        n_files=len(_chem['files']),
-        n_skipped=_chem.get('n_skipped', 0),
-        n_from_hdf5=_chem.get('n_from_hdf5', 0),
-        phys_by_path=dict(_chem.get('phys_by_path') or {}),
-        chem_only=True,
-        simline_only=False,
-        has_hdf5=False,
-    )
-    configure_slice_planes(axis_tokens)
-    return True
-
-
-def clear_chem_only_grid():
-    """Drop the virtual parameter index bootstrapped from chemistry only."""
-    global _grid, _SLICE_PLANES_ACTIVE
-    if _grid and _grid.get('chem_only') and not _grid_has_hdf5():
-        _grid = {}
-        _SLICE_PLANES_ACTIVE = None
-
-
-def bootstrap_grid_from_simline():
-    """When no HDF5 grid is loaded, build parameter axes from SIMLINE filenames."""
-    global _grid
-    if not _simline or not _simline.get('files'):
-        return False
-    if _grid_has_hdf5() or _grid:
-        return False
-
-    token_tuples = sorted({
-        gn.expand_partial_tokens(key[0])
-        for key in _simline['files']
-        if gn.expand_partial_tokens(key[0]) is not None
-    })
-    axis_tokens = order_axis_tokens_physically(gn.axis_tokens_from_tuples(token_tuples))
-    token_cores = {}
-    for key, path in _simline['files'].items():
-        full = gn.expand_partial_tokens(key[0])
-        if full and full not in token_cores:
-            core = gn.model_core_from_simline_path(path)
-            if core:
-                token_cores[full] = core
-
-    species = list(_simline.get('species', []))
-    _grid = dict(
-        directory=_simline['directory'],
-        files={},
-        axis_tokens=axis_tokens,
-        species=species,
-        species_idx={s: i for i, s in enumerate(species)},
-        n_files=len(token_tuples),
-        n_skipped=_simline.get('n_skipped', 0),
-        n_from_hdf5=0,
-        phys_by_path={},
-        simline_only=True,
-        chem_only=False,
-        has_hdf5=False,
-        token_cores=token_cores,
-        filename_token_count=_simline.get('filename_token_count', gn.N_GRID_PARAMS),
-    )
-    configure_slice_planes(axis_tokens)
-    return True
-
-
-def clear_simline_only_grid():
-    """Drop the virtual parameter index bootstrapped from SIMLINE only."""
-    global _grid, _SLICE_PLANES_ACTIVE
-    if _grid and _grid.get('simline_only') and not _grid_has_hdf5():
-        _grid = {}
-        _SLICE_PLANES_ACTIVE = None
-
-
-def clear_main_grid():
-    """Clear the main HDF5 / virtual grid and related caches."""
-    global _grid, _field_map, _profile_cache, _scalar_cache, _SLICE_PLANES_ACTIVE
-    global _heat_components, _cool_components, _cr_heat_idx, _model_config_summary
-    global _probe_results
-    _grid = {}
-    _field_map = {}
-    _profile_cache = {}
-    _scalar_cache = {}
-    _heat_components = []
-    _cool_components = []
-    _cr_heat_idx = None
-    _model_config_summary = None
-    _SLICE_PLANES_ACTIVE = None
-    _probe_results = {}
-
-
-def _simline_sample_path(tok_tuple):
-    if not _simline or not tok_tuple:
-        return None
-    n = _simline.get('filename_token_count', gn.N_GRID_PARAMS)
-    file_key = gn.simline_file_key(tuple(tok_tuple), n)
-    for file_key_stored, path in _simline['files'].items():
-        if file_key_stored[0] == file_key:
-            return path
-    return None
-
-
-def _chem_sample_path(tok_tuple):
-    """Chemistry HDF5 path for a parameter token tuple (chemistry-only mode)."""
-    return _chem_path_for_store(_chem, tok_tuple)
-
-
-def _chem_path_for_store(store, tokens, *, allow_by_non_atten=False):
-    """Resolve a chemistry HDF5 path from a token tuple.
-
-    Primary chemistry uses exact matches only (like ``current_file`` on the HDF5
-    grid).  Overlay chemistry also falls back to the non-attenuation key
-    (like ``overlay_file``).
-    """
-    if not store or tokens is None:
-        return None
-    t = tuple(tokens)
-    path = (store.get('files') or {}).get(t)
-    if path or not allow_by_non_atten:
-        return path
-    return (store.get('by_non_atten') or {}).get(t[:N_PARAMS - 1])
-
-
-def smli_file(tokens, species, idef, overlay=False):
-    """Return the .smli path for one model point, or None."""
-    store = _simline_overlay if overlay else _simline
-    if not store:
-        return None
-    n = store.get('filename_token_count', gn.N_GRID_PARAMS)
-    file_key = gn.simline_file_key(tuple(tokens), n)
-    path = store['files'].get((file_key, species, idef))
-    if path:
-        return path
-    # Attenuation token differs from the grid's (e.g. _00 grid, _40 .smli): match on the other axes.
-    return store.get('by_non_atten', {}).get((file_key[:N_PARAMS - 1], species, idef))
-
-
-def model_core_from_token_tuple(tok_tuple):
-    """Model folder stem ``Model…_DD_MM_…`` for a full parameter token tuple."""
-    if not tok_tuple:
-        return None
-    tok_tuple = tuple(tok_tuple)
-    if _grid and _grid.get('token_cores'):
-        core = _grid['token_cores'].get(tok_tuple)
-        if core:
-            return core
-    if _grid and _grid.get('files'):
-        path = _grid['files'].get(tok_tuple)
-        if path:
-            return os.path.splitext(os.path.basename(path))[0]
-    spath = _simline_sample_path(tok_tuple)
-    if spath:
-        return gn.model_core_from_simline_path(spath)
-    return None
-
-
-def model_core_from_tokens(slider_values):
-    """Model folder stem for the current slider selection."""
-    return model_core_from_token_tuple(_tokens_from_values(slider_values))
-
-
-def pv_fits_path(tokens, species, transition, quantity='intensity'):
-    """Return the PV FITS path for one model point / species / transition."""
-    if not _simline or tokens is None or not species or transition is None:
-        return None
-    key = (tuple(tokens), species, str(transition))
-    store_key = 'pv_tau_index' if quantity == 'tau' else 'pv_index'
-    path = _simline.get(store_key, {}).get(key)
-    if path and os.path.isfile(path):
-        return path
-    model_core = model_core_from_token_tuple(tokens)
-    if not model_core:
-        return None
-    candidate = ss.expected_pv_fits_path(
-        _simline['directory'], model_core, species, str(transition),
-        quantity=quantity)
-    return candidate if os.path.isfile(candidate) else None
-
-
-def _sp_transition_options(tokens, species, quantity='intensity'):
-    """Dropdown options for PV transitions at the current model point."""
-    if not _simline or tokens is None or not species:
-        return []
-    trans_key = 'pv_tau_transitions' if quantity == 'tau' else 'pv_transitions'
-    raw_list = _simline.get(trans_key, {}).get((tuple(tokens), species), [])
-    if not raw_list:
-        return []
-    idef = 'tau' if quantity == 'tau' else SIMLINE_DEFAULT_IDEF
-    smli_rows = {
-        r['transition']: r
-        for r in (_simline['transitions'].get((species, idef)) or [])
-    }
-
-    def _sort_key(tr):
-        row = smli_rows.get(tr)
-        if row and np.isfinite(row.get('frequency', np.nan)):
-            return (0, float(row['frequency']), '')
-        return (1, 0.0, str(tr))
-
-    opts = []
-    for tr in sorted(raw_list, key=_sort_key):
-        row = smli_rows.get(tr)
-        label = row['label'] if row else _smli_transition_label(tr)
-        opts.append({'label': label, 'value': tr})
-    return opts
-
-
-def get_smli_intensity(tokens, species, idef, transition_idx, overlay=False):
-    """Intensity for one grid point and transition row index."""
-    path = smli_file(tokens, species, idef, overlay=overlay)
-    if not path:
-        return np.nan
-    rows = read_smli_file(path)
-    try:
-        idx = int(transition_idx)
-    except (TypeError, ValueError):
-        return np.nan
-    # Row order differs between models (and between main / overlay grids), so the
-    # transition is matched by rest frequency when it is known (KoSens
-    # ``_resolve_smli_transition_row``); the index is only a fallback.
-    opts = _simline_transition_options(species, idef)
-    f_ref = opts[idx]['frequency'] if 0 <= idx < len(opts) else np.nan
-    if np.isfinite(f_ref) and f_ref > 0:
-        freqs = np.array([r['frequency'] for r in rows], dtype=float)
-        ok = np.isfinite(freqs)
-        if ok.any():
-            j = int(np.nanargmin(np.where(ok, np.abs(freqs - f_ref), np.inf)))
-            if abs(freqs[j] - f_ref) <= 1e-4 * f_ref:
-                return float(rows[j]['intensity'])
-            return np.nan  # line missing in this model
-    try:
-        return float(rows[idx]['intensity'])
-    except IndexError:
-        return np.nan
-
-
-def _smli_transition_option_label(idx, transition, frequency):
-    label = _smli_transition_label(transition)
-    if np.isfinite(frequency):
-        return f'{label}  ({frequency:.4g} GHz)'
-    return label
-
-
-def _intensity_unit_label(idef):
-    if idef == 'jerg':
-        return 'erg s\u207B\u00B9 cm\u207B\u00B2 sr\u207B\u00B9'
-    if idef == 'tau':
-        return '\u03c4'
-    return 'K km/s'
-
-
-def _quantity_axis_label(idef):
-    """Y-axis / colorbar label for SIMLINE .smli quantities."""
-    if idef == 'tau':
-        return '\u03c4'
-    unit = _intensity_unit_label(idef)
-    return f'I [{unit}]'
-
-
-def _simline_transition_options(species, idef):
-    if not _simline or not species:
-        return []
-    return list(_simline['transitions'].get((species, idef), []))
-
-
-def _default_simline_transition(species, idef):
-    opts = _simline_transition_options(species, idef)
-    return opts[0]['value'] if opts else None
-
-
-def _grid_decode_param(key, token):
-    return _physical_param_value(key, token)
-
-
-def _grid_param_logscale(key):
-    return PARAM_DEFS[_PARAM_IDX[key]]['logscale']
-
-
-def _simline_line_key_options(idef):
-    """Dropdown options for spectroscopic line keys in loaded SIMLINE."""
-    keys = gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
-    return [{'label': k, 'value': k} for k in keys]
-
-
-def run_map_fit_job(fit_lines, fit_maps, fit_errors, nh_map, output_dir, idef,
-                    target_nz, target_ny, target_nx, method,
-                    chi2_i, chi2_j, create_ratios, create_model_ratios,
-                    chi2_analysis, uncertainty_maps, atten_refit=False,
-                    fit_method='chi2'):
-    """Build 3-D intensity cubes and run KoSens3D map fit.
-
-    Progress goes to ``_fit_progress`` (Map fit progress bar): model cubes, then the
-    pixel fit, and the same again for the attenuated refit.
-
-    ``fit_method``: ``'chi2'`` (minimum cell) or ``'bayes'`` (grid posterior,
-    docs/map_fit_method.md); Bayesian FITS get a ``_bayes`` prefix so both coexist.
-
-    ``fit_lines`` / ``fit_maps`` / ``fit_errors`` are the Map-fit rows. With an
-    ``nh_map`` the observed maps are divided by N_H and every model intensity by
-    its own clump N_H (KoSens ``column_density_map`` + ``correction_col_dens``).
-    """
-    global _fit_results
-    if not _grid:
-        raise RuntimeError('Load a main grid directory on the Load tab first.')
-    if not _simline:
-        raise RuntimeError('Load line intensities on the Load tab first.')
-
-    maps, errors, nh = gf.collect_fit_inputs(fit_lines, fit_maps, fit_errors, nh_map)
-    if not maps:
-        raise ValueError('Add at least one line with its observed FITS map.')
-    idef = idef or SIMLINE_DEFAULT_IDEF
-    line_names = [k for k in maps if not gf.is_ratio_name(k)]
-    if not line_names:
-        raise ValueError('Need at least one individual line (not a ratio).')
-
-    column_nh = None
-    if nh is not None:
-        if not _grid_has_hdf5():
-            raise ValueError('The N_H correction reads each model\'s cd_h, cd_h2, cd_hp from the '
-                             'model HDF5 files: load the pdrgrid_hdf5 directory as the main '
-                             'grid on the Load tab (line intensities alone carry no columns).')
-        missing = [k for k in ('cd_h', 'cd_h2') if k not in _field_map]
-        if missing:
-            raise ValueError(f'Main-grid HDF5 has no {", ".join(missing)} in '
-                             '"Integrated quantities/Column densities".')
-        # N_H counts all H nuclei, so it depends only on the density structure and is
-        # the same in the attenuated overlay grid: the main-grid value serves both fits.
-        nh_cache = {}
-
-        def column_nh(tokens):
-            path = _grid['files'].get(tuple(tokens))
-            if path not in nh_cache:
-                nh_cache[path] = clump_column_nh(path) if path else np.nan
-            return nh_cache[path]
-
-    ref_path = maps[line_names[0]]
-    fits_header = gf.read_fits_header(ref_path)
-
-    shape = (
-        _parse_interp_resolution(target_nz, gf.DEFAULT_TARGET_SHAPE_3D[0]),
-        _parse_interp_resolution(target_ny, gf.DEFAULT_TARGET_SHAPE_3D[1]),
-        _parse_interp_resolution(target_nx, gf.DEFAULT_TARGET_SHAPE_3D[2]),
-    )
-    two_fits = bool(atten_refit and _simline_overlay)
-    # Share of the bar per stage: model cubes 30 %, pixel fit 70 % of each fit.
-    span = 0.475 if two_fits else 0.95
-
-    def _stage(lo, hi, label):
-        return lambda f, m: _probe_report(lo + (hi - lo) * f, f'{label}{m}',
-                                          state=_fit_progress)
-
-    grids_3d = gf.build_grids_3d_dict(
-        _grid['axis_tokens'],
-        _grid_decode_param,
-        _grid_param_logscale,
-        get_smli_intensity,
-        _simline,
-        idef,
-        line_names=line_names,
-        target_shape=shape,
-        method=method or DEFAULT_INTERP_METHOD,
-        column_nh=column_nh,
-        progress=_stage(0.0, 0.3 * span, ''),
-    )
-
-    out_dir = os.path.expanduser((output_dir or '').strip()) or os.path.join(
-        os.getcwd(), 'map_fit_output')
-    chi2_pixel = None
-    if chi2_i is not None and chi2_j is not None:
-        try:
-            chi2_pixel = (int(chi2_i), int(chi2_j))
-        except (TypeError, ValueError):
-            chi2_pixel = None
-
-    axis_cfg = grids_3d.get('_fit_axis_config') or gf.fit_axis_config(_grid['axis_tokens'])
-
-    _fit_results = gf.run_map_fit(
-        observed_fits_files=maps,
-        obs_errors=errors,
-        grid_dicts_3d=grids_3d,
-        output_dir=out_dir,
-        target_units=gf.target_units_for_idef(idef),
-        chi2_pixel=chi2_pixel,
-        create_ratios=bool(create_ratios and 'ratios' in create_ratios),
-        create_model_ratios=bool(create_model_ratios and 'model_ratios' in create_model_ratios),
-        create_chi2_analysis=bool(chi2_analysis and 'chi2' in chi2_analysis),
-        create_uncertainty_maps=bool(uncertainty_maps and 'unc' in uncertainty_maps),
-        axis_config=axis_cfg,
-        column_density_map=nh,
-        output_prefix='fitted_bayes' if fit_method == 'bayes' else 'fitted',
-        fit_method=fit_method,
-        progress=_stage(0.3 * span, span, ''),
-    )
-    if atten_refit and _simline_overlay:
-        # KoSens ``fit_fits_maps_to_grids_3d(grid_dicts_3d_atten=…)``: refit with the
-        # attenuated grids; Δ = log10(z_atten / z_const) per pixel.
-        grids_att = gf.build_grids_3d_dict(
-            _grid['axis_tokens'], _grid_decode_param, _grid_param_logscale,
-            lambda tokens, sp, idf, ti: get_smli_intensity(tokens, sp, idf, ti, overlay=True),
-            _simline, idef, line_names=line_names, target_shape=shape,
-            method=method or DEFAULT_INTERP_METHOD, column_nh=column_nh,
-            progress=_stage(span, 1.3 * span, 'Attenuated grid: '))
-        att = gf.run_map_fit(
-            observed_fits_files=maps, obs_errors=errors, grid_dicts_3d=grids_att,
-            output_dir=out_dir, target_units=gf.target_units_for_idef(idef),
-            create_ratios=bool(create_ratios and 'ratios' in create_ratios),
-            create_model_ratios=bool(create_model_ratios and 'model_ratios' in create_model_ratios),
-            create_chi2_analysis=False, axis_config=axis_cfg,
-            output_prefix='fitted_atten_bayes' if fit_method == 'bayes' else 'fitted_atten',
-            column_density_map=nh, fit_method=fit_method,
-            progress=_stage(1.3 * span, 2 * span, 'Attenuated grid: '))
-        shift = gf.attenuation_shift_map(_fit_results['z_param_map'], att['z_param_map'])
-        _fit_results['atten_fit'] = att
-        _fit_results['atten_shift_map'] = shift
-        _fit_results['atten_shift_fits_path'] = gf.write_map_fits(
-            os.path.join(out_dir, f"fitted_{axis_cfg['axis_z']}_atten_shift_dex.fits"),
-            shift, fits_header)
-    _fit_results['output_dir'] = out_dir
-    _fit_results['grid_shape'] = shape
-    _fit_results['lines_fitted'] = line_names
-    _fit_results['column_density_corrected'] = nh is not None
-    _fit_results['fits_header'] = fits_header
-    _fit_results['reference_fits_path'] = ref_path
-    _fit_results['fit_axes_label'] = (
-        f"{axis_cfg['axis_x']} × {axis_cfg['axis_y']} × {axis_cfg['axis_z']}"
-    )
-    return _fit_results
-
-
-def chem_file(values):
-    """Find the primary chemistry HDF5 for the current slider selection."""
-    if not _chem:
-        return None
-    tokens = _tokens_from_values(values)
-    if tokens is None:
-        return None
-    path = _chem_path_for_store(_chem, tokens)
-    if path or not _grid_has_hdf5():
-        return path
-    struct = current_file(values)
-    if not struct:
-        return None
-    phys = (_grid.get('phys_by_path') or {}).get(struct)
-    return _chem_path_for_phys(_chem, phys)
-
-
-def chem_overlay_file(values):
-    """Find the overlay chemistry file matching the current slider selection."""
-    if not _chem_overlay or not _chem_overlay.get('files'):
-        return None
-    primary = chem_file(values)
-    if not primary:
-        return None
-    ptok = _tokens_for_path(_chem, primary)
-    if ptok is None:
-        tokens = _tokens_from_values(values)
-        ptok = tuple(tokens) if tokens else None
-    path = None
-    if ptok is not None:
-        path = (_chem_overlay.get('for_primary') or {}).get(ptok)
-    if not path and ptok is not None:
-        path = _chem_path_for_store(_chem_overlay, ptok, allow_by_non_atten=True)
-    if not path:
-        struct = current_file(values) if _grid_has_hdf5() else None
-        if struct:
-            phys = (_grid.get('phys_by_path') or {}).get(struct)
-            path = _chem_path_for_phys(_chem_overlay, phys)
-        if not path:
-            pphys = (_chem.get('phys_by_path') or {}).get(primary)
-            path = _chem_path_for_phys(_chem_overlay, pphys)
-    if path and _same_data_path(path, primary):
-        return None
-    return path
-
-
-def _chem_labels(species, mode):
-    """Reaction labels from the primary or overlay chemistry store."""
-    for store in (_chem, _chem_overlay):
-        labels = (store or {}).get('labels', {}).get(species, {}).get(mode, [])
-        if labels:
-            return labels
-    return []
-
-
-def _chem_labels_for_file(filepath, species, mode):
-    """Reaction labels for a specific chemistry HDF5 path."""
-    for store in (_chem, _chem_overlay):
-        if not store:
-            continue
-        paths = set((store.get('files') or {}).values())
-        paths.update((store.get('by_non_atten') or {}).values())
-        if filepath in paths:
-            return store.get('labels', {}).get(species, {}).get(mode, [])
-    return _chem_labels(species, mode)
 
 
 # --- Profile reading ----------------------------------------------------------
 
-# Newer KOSMA-τ stores the ζ(r) profile as ``zeta_local`` (Auxiliary) instead of a
-# ``cosray`` column in Gas state; a grid can mix both layouts (KoSens fd03c61).
-_FIELD_FALLBACKS = {KEY_COSRAY: ('zeta_local',)}
-_PROFILE_FIELD_KEYS = {KEY_NH, KEY_AV, KEY_TGAS, KEY_TDUST, KEY_NELECTR, KEY_COSRAY,
-                       'zeta_local', KEY_NH2_PROFILE, KEY_NHI_PROFILE, KEY_RADIUS}
-
-
-def _read_field(hf, key, fmap=None):
-    """Read a full depth profile for a metadata field key.
-
-    ``fmap`` is this file's own field map (column layouts differ between files of
-    one grid); it defaults to the grid-wide ``_field_map``.
-    """
-    fmap = _field_map if fmap is None else fmap
-    for name in (key, *_FIELD_FALLBACKS.get(key, ())):
-        if name not in fmap:
-            continue
-        path, idx = fmap[name]
-        try:
-            arr = np.asarray(hf[path][:], dtype=float)
-        except (KeyError, TypeError, OSError, ValueError):
-            return None
-        if arr.ndim == 1:
-            return arr
-        return arr[:, idx] if idx < arr.shape[1] else None
-    return None
-
-
-def _read_optional(hf, path):
-    """Read a dataset that may be absent; return None on failure."""
-    try:
-        return np.asarray(hf[path][:], dtype=float)
-    except (KeyError, TypeError):
-        return None
-
-
-def _relative_from_number_densities(dens, nH):
-    """Convert n(species) [cm⁻³] to x = n / n_H when Relative densities are absent."""
-    dens = np.asarray(dens, dtype=float)
-    nH = np.asarray(nH, dtype=float)
-    if dens.ndim != 2 or nH.size == 0:
-        return dens
-    nH_col = nH.reshape(-1, 1)
-    n_rows = min(dens.shape[0], nH_col.shape[0])
-    with np.errstate(divide='ignore', invalid='ignore'):
-        return dens[:n_rows] / np.where(nH_col[:n_rows] > 0, nH_col[:n_rows], np.nan)
-
-
-def get_model(filepath):
-    """Load (and cache) the depth profiles needed for plotting one model."""
-    if filepath in _profile_cache:
-        return _profile_cache[filepath]
-    model = _read_profiles(filepath, _field_map)
-    _profile_cache[filepath] = model
-    return model
-
-
-def _read_profiles(filepath, fallback_fmap):
-    """Read one model's depth profiles (uncached; also runs in the reader pool).
-
-    ``fallback_fmap`` is passed explicitly because pool workers hold a stale copy
-    of the grid-wide ``_field_map`` from the moment they were forked.
-    """
-    with h5py.File(filepath, 'r') as hf:
-        fmap = _hdf5_wanted_field_map(hf, _PROFILE_FIELD_KEYS) or fallback_fmap
-        nH = _read_field(hf, KEY_NH, fmap)
-        dens = _read_optional(hf, DENS_PATH)
-        rel = _read_optional(hf, RELDENS_PATH)
-        if rel is None and dens is not None and nH is not None:
-            rel = _relative_from_number_densities(dens, nH)
-        if rel is None:
-            rel = np.zeros((0, 0))
-        if dens is None:
-            dens = np.zeros((0, 0))
-        model = dict(
-            av     = _read_field(hf, KEY_AV, fmap),
-            nH     = nH,
-            tgas   = _read_field(hf, KEY_TGAS, fmap),
-            tdust  = _read_field(hf, KEY_TDUST, fmap),
-            nelectr = _read_field(hf, KEY_NELECTR, fmap),
-            cosray = _read_field(hf, KEY_COSRAY, fmap),
-            nh2_profile = _read_field(hf, KEY_NH2_PROFILE, fmap),
-            nh_profile = _read_field(hf, KEY_NHI_PROFILE, fmap),
-            radius = _read_field(hf, KEY_RADIUS, fmap),
-            rel    = rel,
-            dens   = dens,
-            heat   = _read_optional(hf, HEATING_PATH),
-            cool   = _read_optional(hf, COOLING_PATH),
-        )
-    return model
-
 
 # --- Parallel model reading ------------------------------------------------------
-# h5py serialises all reads in one process behind a global lock, so threads cannot
-# speed up a pass over many files; separate processes can.  The pool is forked once
-# at startup (``_start_load_pool``), before Dash threads or open HDF5 files exist,
-# which is what makes fork safe here.  Spawn would re-import app.py (~7 s) in every
-# worker, so other platforms keep sequential reading.
-_LOAD_POOL = None
-_PARALLEL_MIN = 8  # ponytail: fixed cut-off; below it pool overhead beats the gain
-
-
-def _load_worker_init():
-    """Reader-pool worker setup: ignore Ctrl+C, exit when PRISMA itself exits."""
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
-    parent = os.getppid()
-
-    def _watch_parent():
-        # PRISMA quits with os._exit(), which never shuts the pool down.
-        while os.getppid() == parent:
-            time.sleep(2)
-        os._exit(0)
-
-    threading.Thread(target=_watch_parent, daemon=True).start()
-
-
-def _start_load_pool(n_workers):
-    """Fork ``n_workers`` reader processes (Linux; no-op elsewhere or for n < 2)."""
-    global _LOAD_POOL
-    n_workers = min(int(n_workers), os.cpu_count() or 1)
-    if n_workers < 2 or not sys.platform.startswith('linux'):
-        return
-    try:
-        pool = ProcessPoolExecutor(
-            n_workers, mp_context=mp.get_context('fork'), initializer=_load_worker_init)
-        pool.submit(int).result()  # with fork, the first task starts every worker
-    except (OSError, BrokenProcessPool) as exc:
-        print(f'Parallel model loading unavailable, reading sequentially: {exc}')
-        return
-    _LOAD_POOL = pool
-
-
-def preload_models(paths):
-    """Fill ``_profile_cache`` for ``paths`` in parallel; results equal ``get_model``.
-
-    Only a cache warm-up: a file that fails here is left uncached, so the caller's
-    own ``get_model`` re-reads it and raises exactly as before.
-    """
-    global _LOAD_POOL
-    # Snapshot the globals: other callbacks may reset the pool or, via
-    # scan_directory, swap in a new cache while this one is running.
-    pool, fmap, cache = _LOAD_POOL, _field_map, _profile_cache
-    todo = list(dict.fromkeys(p for p in paths if p and p not in cache))
-    if pool is None or len(todo) < _PARALLEL_MIN:
-        return
-    n_failed = 0
-    try:
-        futures = [(p, pool.submit(_read_profiles, p, fmap)) for p in todo]
-        for i, (path, fut) in enumerate(futures):
-            futures[i] = None  # drop the reference so results are not held twice
-            try:
-                cache[path] = fut.result()
-            except BrokenProcessPool:
-                raise
-            except Exception:  # noqa: BLE001 — get_model re-reads and raises it
-                n_failed += 1
-        if n_failed:
-            print(f'Parallel load: {n_failed}/{len(todo)} files failed; '
-                  'reading them sequentially')
-    except BrokenProcessPool as exc:
-        print(f'Parallel model loading stopped, reading sequentially: {exc}')
-        _LOAD_POOL = None
-
-
-def species_abundance(model, name, yscale):
-    """Relative abundance profile for a species, clipped for log scale."""
-    idx = _grid['species_idx'].get(name)
-    rel = model.get('rel')
-    if idx is None or rel is None or rel.ndim != 2 or idx >= rel.shape[1]:
-        return None
-    ab = rel[:, idx].astype(float)
-    if yscale == 'log':
-        ab = np.where(ab > 0, ab, MIN_AB)
-    return ab
-
-
-def _los_profiles(radius_pc, profile):
-    """Flip + pad radius/profile for KoSens line-of-sight integrals.
-
-    Matches ``column_density_func``: reverse the depth grid, insert r=0, convert
-    pc → cm, and repeat the first flipped profile sample at the centre.
-    """
-    radius = np.asarray(radius_pc, dtype=float)
-    profile = np.asarray(profile, dtype=float)
-    n = min(radius.size, profile.size)
-    if n == 0:
-        return None, None
-    radius, profile = radius[:n], profile[:n]
-    flipped_radius = radius[::-1]
-    radius_cm = np.insert(flipped_radius, 0, 0.0) * PC_TO_CM
-    flipped_prof = profile[::-1]
-    prof_cm = np.insert(flipped_prof, 0, flipped_prof[0])
-    return radius_cm, prof_cm
-
-
-def _integrate_sphere(radius_pc, profile):
-    """Volume integral 4 pi r^2 n(r) dr (KoSens Abundance_Calculator convention)."""
-    radius_cm, prof_cm = _los_profiles(radius_pc, profile)
-    if radius_cm is None:
-        return np.nan
-    return float(np.trapezoid(4.0 * np.pi * radius_cm ** 2 * prof_cm, radius_cm))
-
-
-def _integrate_sphere_columns(radius_pc, dens):
-    """Volume integrals for every species column of ``dens[n_r, n_sp]``."""
-    radius = np.asarray(radius_pc, dtype=float)
-    dens = np.asarray(dens, dtype=float)
-    if dens.ndim == 1:
-        dens = dens[:, None]
-    n = min(radius.size, dens.shape[0])
-    n_sp = dens.shape[1]
-    if n == 0 or n_sp == 0:
-        return np.full(n_sp, np.nan)
-    radius = radius[:n]
-    dens = dens[:n]
-    radius_cm = np.empty(n + 1, dtype=float)
-    radius_cm[0] = 0.0
-    radius_cm[1:] = radius[::-1] * PC_TO_CM
-    dens_cm = np.empty((n + 1, n_sp), dtype=float)
-    flipped = dens[::-1]
-    dens_cm[0] = flipped[0]
-    dens_cm[1:] = flipped
-    integrand = (4.0 * np.pi * radius_cm[:, None] ** 2) * dens_cm
-    return np.trapezoid(integrand, radius_cm, axis=0)
-
-
-def _total_h_nuclei(model):
-    """∫4πr² n_H dr with n_H = protdens = n(H)+2n(H₂)+n(H⁺) (KoSens Abundance_Calculator)."""
-    nh = model.get('nH') if model else None
-    if nh is None or model.get('radius') is None:
-        return np.nan
-    tot = _integrate_sphere(model['radius'], np.asarray(nh, dtype=float))
-    return tot if np.isfinite(tot) and tot > 0 else np.nan
-
-
-def _integrated_x_for_species(model, species_names):
-    """Clump-integrated X for many species from one dens array."""
-    out = {sp: np.nan for sp in species_names}
-    if not species_names or not _grid or model.get('radius') is None:
-        return out
-    dens = np.asarray(model.get('dens'), dtype=float)
-    if dens.ndim != 2 or dens.size == 0:
-        return out
-    idx_map = _grid['species_idx']
-    idx_h = idx_map.get('H')
-    idx_h2 = idx_map.get('H2')
-    if idx_h is None or idx_h2 is None:
-        return out
-    wanted = []
-    for sp in species_names:
-        idx = idx_map.get(sp)
-        if idx is not None and 0 <= idx < dens.shape[1]:
-            wanted.append(idx)
-    cols = sorted(set([idx_h, idx_h2] + wanted))
-    cols = [c for c in cols if 0 <= c < dens.shape[1]]
-    if not cols:
-        return out
-    masses = _integrate_sphere_columns(model['radius'], dens[:, cols])
-    mass_of = {c: masses[i] for i, c in enumerate(cols)}
-    m_total = _total_h_nuclei(model)
-    if not np.isfinite(m_total):
-        m_total = mass_of.get(idx_h, np.nan) + 2.0 * mass_of.get(idx_h2, np.nan)
-    if not np.isfinite(m_total) or m_total <= 0:
-        return out
-    for sp in species_names:
-        idx = idx_map.get(sp)
-        if idx in mass_of:
-            out[sp] = mass_of[idx] / m_total
-    return out
-
-
-def _species_density_profile(model, species):
-    """Number density profile n_spec(r) from the structure grid."""
-    if not _grid or model.get('dens') is None:
-        return None
-    idx = _grid['species_idx'].get(species)
-    dens = np.asarray(model['dens'], dtype=float)
-    if idx is None or idx >= dens.shape[1]:
-        return None
-    return dens[:, idx]
-
-
-def _align_depth_profiles(*profiles):
-    """Trim profiles to a common depth length."""
-    lengths = [p.size for p in profiles if p is not None and np.asarray(p).size]
-    if not lengths:
-        return profiles
-    n = min(lengths)
-    return tuple(
-        (np.asarray(p, dtype=float)[:n] if p is not None else None)
-        for p in profiles
-    )
-
-
-def compute_reaction_contributions(matrix, model, species):
-    """KoSens ``fractional_contribution`` stats for each reaction column.
-
-    Returns dict column_index -> {weighted_rate, fraction_pct}.
-    Rates R_j are volumetric (cm^-3 s^-1), so they are volume-integrated without
-    an extra n(X) weight (drate_X already contains n(X)). When radius and species
-    density n(X) are available (same as KoSens):
-        weighted_rate = int 4 pi r^2 R_j dr / int 4 pi r^2 n(X) dr = (dN_j/dt) / N_X
-                        [s^-1], rate per X particle; summed over j it gives 1/tau
-        fraction_pct  = int 4 pi r^2 R_j dr / int 4 pi r^2 R_tot dr
-    Otherwise falls back to |rate| integrated over A_V.
-    """
-    matrix = np.asarray(matrix, dtype=float)
-    if matrix.size == 0:
-        return {}
-
-    radius = model.get('radius') if model else None
-    density = _species_density_profile(model, species) if model else None
-    av = model.get('av') if model else None
-
-    stats = {}
-    n_reac = matrix.shape[1]
-
-    if radius is not None and density is not None:
-        radius, density = _align_depth_profiles(radius, density)[:2]
-        total_rate = np.sum(matrix[:radius.size], axis=1)
-        total_int = _integrate_sphere(radius, total_rate)
-        mass_int = _integrate_sphere(radius, density)
-        for j in range(n_reac):
-            col = matrix[:radius.size, j]
-            if not np.any(col != 0):
-                continue
-            num_int = _integrate_sphere(radius, col)
-            stats[j] = dict(
-                weighted_rate=(num_int / mass_int if mass_int > 0 else np.nan),
-                fraction_pct=(100.0 * num_int / total_int if total_int != 0 else 0.0),
-                method='volume',
-            )
-        return stats
-
-    if av is not None:
-        av = np.asarray(av, dtype=float)
-        n = min(av.size, matrix.shape[0])
-        av, matrix = av[:n], matrix[:n]
-        # ponytail: not a KoSens metric. Without radius/n(X) the volume
-        # integrals are impossible, so rank by |rate| integrated over A_V
-        # (keeps the network picker working for chem-only models).
-        abs_m = np.abs(matrix)
-        total_int = float(np.trapezoid(np.sum(abs_m, axis=1), av))
-        for j in range(n_reac):
-            if not np.any(matrix[:, j] != 0):
-                continue
-            num_int = float(np.trapezoid(abs_m[:, j], av))
-            stats[j] = dict(
-                weighted_rate=num_int,
-                fraction_pct=(100.0 * num_int / total_int if total_int != 0 else 0.0),
-                method='av',
-            )
-    return stats
-
-
-def integrated_rel_abundance(model, species):
-    """Clump-integrated relative abundance X(species) = M_spec / M_H_total."""
-    idx = _grid['species_idx'].get(species)
-    if idx is None or model.get('radius') is None:
-        return np.nan
-    dens = np.asarray(model['dens'], dtype=float)
-    idx_h = _grid['species_idx'].get('H')
-    idx_h2 = _grid['species_idx'].get('H2')
-    if idx_h is None or idx_h2 is None:
-        return np.nan
-    radius = model['radius']
-    m_h = _integrate_sphere(radius, dens[:, idx_h])
-    m_h2 = _integrate_sphere(radius, dens[:, idx_h2])
-    m_sp = _integrate_sphere(radius, dens[:, idx])
-    m_total = _total_h_nuclei(model)
-    if not np.isfinite(m_total):
-        m_total = m_h + 2.0 * m_h2
-    if not np.isfinite(m_total) or m_total <= 0:
-        return np.nan
-    return m_sp / m_total
-
-
-def _total_column_density_from_hf(hf, species):
-    """Scalar N(species) [cm⁻²] from KoSens ``cd_*`` integrated column densities."""
-    key = tot_col_dens_hdf5_key(species)
-    if key not in _field_map:
-        return np.nan
-    path, idx = _field_map[key]
-    try:
-        arr = np.asarray(hf[path][:], dtype=float)
-    except (KeyError, TypeError, OSError, ValueError):
-        return np.nan
-    arr = np.squeeze(arr)
-    try:
-        idx = int(idx)
-    except (TypeError, ValueError):
-        return np.nan
-    if arr.ndim == 0:
-        return float(arr)
-    if arr.ndim == 1:
-        if 0 <= idx < arr.size:
-            val = float(arr[idx])
-            return val if np.isfinite(val) else np.nan
-        return np.nan
-    if arr.ndim >= 2 and 0 <= idx < arr.shape[-1]:
-        val = float(np.ravel(arr[..., idx])[0])
-        return val if np.isfinite(val) else np.nan
-    return np.nan
-
-
-def total_column_density(filepath, species):
-    """Total column density N(species) from one model HDF5 file."""
-    try:
-        with h5py.File(filepath, 'r') as hf:
-            return _total_column_density_from_hf(hf, species)
-    except OSError:
-        return np.nan
-
-
-def clump_column_nh(filepath):
-    """Clump column N_H = cd_h + 2 cd_h2 + cd_hp [cm⁻²] (KoSens ``clump_column_N_H``)."""
-    n_h, n_h2, n_hp = (total_column_density(filepath, sp) for sp in ('H', 'H2', 'H+'))
-    if not (np.isfinite(n_h) and np.isfinite(n_h2)):
-        return np.nan
-    return float(n_h + 2.0 * n_h2 + (n_hp if np.isfinite(n_hp) else 0.0))
-
-
-def column_averaged_tgas(model):
-    """n_H-weighted column-averaged gas temperature (KoSens LOS convention).
-
-    ⟨T_gas⟩ = ∫ T_gas(r) n_H(r) ds / ∫ n_H(r) ds, with the same radius flip/pad
-    as ``column_density_func`` / ``pdr_grid`` column integrals.
-    """
-    radius = model.get('radius')
-    tgas = model.get('tgas')
-    nH = model.get('nH')
-    if radius is None or tgas is None or nH is None:
-        return np.nan
-    radius_cm, nH_cm = _los_profiles(radius, nH)
-    _, tgas_cm = _los_profiles(radius, tgas)
-    if radius_cm is None or tgas_cm is None:
-        return np.nan
-    # Profiles may differ in raw length; _los_profiles already truncates each
-    # pair, so re-align to the common LOS length.
-    n = min(radius_cm.size, nH_cm.size, tgas_cm.size)
-    if n < 2:
-        return np.nan
-    radius_cm, nH_cm, tgas_cm = radius_cm[:n], nH_cm[:n], tgas_cm[:n]
-    denom = float(np.trapezoid(nH_cm, radius_cm))
-    if not np.isfinite(denom) or denom <= 0:
-        return np.nan
-    return float(np.trapezoid(tgas_cm * nH_cm, radius_cm) / denom)
-
-
-def atten_mass_fraction(model):
-    """CR-attenuated mass fraction f_att of one model (KoSens ``atten_mass_frac``).
-
-    Shells past N_eff = N(H2) + N(H)/2 = 1e20 cm⁻², weighted by 4πr² n_H on the same
-    LOS grid as ``column_averaged_tgas``.  NaN for outputs without ``cd_prof_h``.
-    """
-    radius, nH = model.get('radius'), model.get('nH')
-    nh2, nh = model.get('nh2_profile'), model.get('nh_profile')
-    if any(v is None for v in (radius, nH, nh2, nh)):
-        return np.nan
-    n = min(len(radius), len(nH), len(nh2), len(nh))
-    if n < 2:
-        return np.nan
-    radius_cm, nH_cm = _los_profiles(radius[:n], nH[:n])
-    _, n_eff = _los_profiles(radius[:n], cra.effective_column(nh2[:n], nh[:n]))
-    return cra.attenuated_mass_fraction(radius_cm, 4.0 * np.pi * radius_cm ** 2 * nH_cm, n_eff)
-
-
-def electron_fraction_edge(model):
-    """Cloud-edge electron fraction x_e = n(e-) / n_H (protdens)."""
-    ne = model.get('nelectr')
-    nH = model.get('nH')
-    if ne is None or nH is None:
-        return np.nan
-    ne0 = float(np.asarray(ne, dtype=float)[0])
-    nH0 = float(np.asarray(nH, dtype=float)[0])
-    if not np.isfinite(ne0) or not np.isfinite(nH0) or nH0 <= 0:
-        return np.nan
-    return ne0 / nH0
-
-
-def _rate_total(matrix, yscale):
-    """Sum of all rate components per depth point, clipped for log scale."""
-    if matrix is None or matrix.size == 0:
-        return None
-    tot = np.nansum(matrix, axis=1).astype(float)
-    if yscale == 'log':
-        tot = np.where(tot > 0, tot, MIN_RATE)
-    return tot
-
-
-def _rate_column(matrix, idx, yscale):
-    """One rate component column, clipped for log scale."""
-    if matrix is None or idx is None or idx >= matrix.shape[1]:
-        return None
-    col = matrix[:, idx].astype(float)
-    if yscale == 'log':
-        col = np.where(col > 0, col, MIN_RATE)
-    return col
 
 
 # ======================================================================
@@ -2872,251 +271,6 @@ def _rate_column(matrix, idx, yscale):
 # (ports of grid_functions.py plot_*_vs_crir and
 #  universal_plot_functions.plot_abundance_pdf, matplotlib -> Plotly)
 # ======================================================================
-
-_heatcool_crir_cache = {}   # signature -> aggregated heat/cool dict
-_col_dens_profile_cache = {}  # (filepath, species) -> per-depth profile
-
-_GAS_GRAIN_HEAT_LABEL = 'gas-grain (heating)'
-# Grid parameters offered as x / panel axes (all log-spaced; attenuation is not).
-_HC_AXES = ('density', 'mass', 'fuv', 'metal', 'crir')
-
-
-def _hc_sym(key):
-    """Short HTML symbol of a grid parameter (n<sub>H</sub>, ζ, …)."""
-    return _PLANE_AXIS_SHORT.get(key, (key, key))[0]
-
-
-def _hc_x_title(data):
-    """log10 axis title for the x parameter of a heat/cool data dict."""
-    return _axis_label_contour(_param_def(data.get('x_key', 'crir')))
-
-
-def _hc_panel_titles(data, vals):
-    return [f'log\u2081\u2080({_hc_sym(data.get("y_key", "density"))}) = {v:.1f}'
-            for v in vals]
-
-
-def _hc_default_axes(varying):
-    """(x, y) defaults: ζ on x and n_H in panels when they vary, else the varying axes."""
-    pool = [k for k in _HC_AXES if k in varying]
-    x = 'crir' if 'crir' in pool else (pool[0] if pool else 'crir')
-    rest = [k for k in pool if k != x]
-    y = 'density' if 'density' in rest else (rest[0] if rest else
-                                              ('density' if x != 'density' else 'fuv'))
-    return x, y
-
-# KoSens display names (grid_functions.py heating_names_dict / cooling_names_dict)
-_HEAT_NAME_DICT = {
-    'H2 vib. deexcitation': '\u0393(H\u2082 vib)',
-    'H2 photodissociation': '\u0393(H\u2082 ph)',
-    'H2 formation on grains': '\u0393(H\u2082 grain)',
-    'Cosmic rays': '\u0393(CR)',
-    'Photo-electric effect': '\u0393(PE)',
-    'C ionization': '\u0393(C\u207A)',
-    'Chemical reactions': '\u0393(chem)',
-    'gas-grain': '\u0393(gas-grain)',
-    'coolrate_gas_grain': '\u0393(gas-grain)',
-    _GAS_GRAIN_HEAT_LABEL: '\u0393(gas-grain)',
-}
-_COOL_NAME_DICT = {
-    'O 63mu': '\u039B(O 63)', 'O 44mu': '\u039B(O 44)', 'O 146mu': '\u039B(O 146)',
-    'CO': '\u039B(CO)', 'C+': '\u039B(C\u207A)', 'C 610mu': '\u039B(C 610)',
-    'C 230mu': '\u039B(C 230)', 'C 370mu': '\u039B(C 370)', 'Si+': '\u039B(Si\u207A)',
-    '13CO': '\u039B(\u00B9\u00B3CO)', 'Lyman alpha': '\u039B(Ly\u03B1)', 'H2O': '\u039B(H\u2082O)',
-    'gas-grain': '\u039B(gas-grain)', 'OH': '\u039B(OH)', 'O 6300 Angstrom': '\u039B(O 6300)',
-    'H2 kinetic dissociation': '\u039B(H\u2082 kin)',
-}
-# KoSens explicit colours
-_HEAT_COLORS = {
-    'H2 vib. deexcitation': '#e66101',
-    'H2 photodissociation': '#fdb863',
-    'H2 formation on grains': '#fdd0a2',
-    'Cosmic rays': '#4daf4a',
-    'Photo-electric effect': '#8073ac',
-    'C ionization': '#b2182b',
-    'Chemical reactions': '#ef8a62',
-    'coolrate_gas_grain': 'deeppink',
-    _GAS_GRAIN_HEAT_LABEL: 'deeppink',
-}
-_COOL_COLORS = {
-    'O 63mu': '#008080', 'O 44mu': '#7b68ee', 'O 146mu': '#9a6324',
-    'CO': '#00ced1', 'C+': '#800000', 'C 610mu': '#228b22',
-    'C 230mu': '#808000', 'C 370mu': '#cd853f', 'Si+': '#000075',
-    '13CO': '#696969', 'Lyman alpha': '#ff6347', 'H2O': '#4682b4',
-    'gas-grain': '#bcf60c', 'OH': '#daa520', 'O 6300 Angstrom': '#2e8b57',
-    'H2 kinetic dissociation': '#dc143c',
-}
-_DISTINCT_PALETTE = [
-    '#e6194B', '#3cb44b', '#4363d8', '#f58231', '#911eb4',
-    '#42d4f4', '#f032e6', '#bfef45', '#469990', '#9A6324',
-    '#800000', '#808000', '#000075', '#ffe119', '#ff1493',
-    '#00ced1', '#dcbeff', '#fabed4', '#aaffc3', '#ff8ba7',
-]
-
-
-def _heat_color(label, i=0):
-    return _HEAT_COLORS.get(label) or _DISTINCT_PALETTE[i % len(_DISTINCT_PALETTE)]
-
-
-def _cool_color(label, i=0):
-    return _COOL_COLORS.get(label) or _DISTINCT_PALETTE[i % len(_DISTINCT_PALETTE)]
-
-
-def _is_gas_grain_cooling_label(label):
-    """KoSens ``_is_gas_grain_cooling_label``."""
-    norm = str(label).lower().replace(' ', '').replace('_', '')
-    return 'gasgrain' in norm or norm == 'gas-grain'
-
-
-def _gas_grain_shell_split(rate_combined, tgas, tdust):
-    """Split a (flipped/prepended) gas-grain rate into cooling vs dust->gas heating.
-
-    Port of KoSens ``_gas_grain_shell_split``: T_gas/T_dust < 1 -> dust heats gas.
-    ``tgas`` / ``tdust`` are the raw per-depth profiles (flipped/prepended here).
-    """
-    rate = np.asarray(rate_combined, dtype=float)
-    mag = np.abs(rate)
-    tg = np.asarray(tgas, dtype=float) if tgas is not None else np.zeros(0)
-    td = np.asarray(tdust, dtype=float) if tdust is not None else np.zeros(0)
-    if tg.size and td.size:
-        tg_c = np.insert(tg[::-1], 0, tg[::-1][0])
-        td_c = np.insert(td[::-1], 0, td[::-1][0])
-        n = min(tg_c.size, td_c.size, rate.size)
-        tg_c, td_c = tg_c[:n], td_c[:n]
-        mag_n, rate_n = mag[:n], rate[:n]
-        td_safe = np.where(td_c > 0.0, td_c, np.nan)
-        ratio = tg_c / td_safe
-        dust_heats_gas = np.isfinite(ratio) & (ratio < 1.0)
-        invalid = ~np.isfinite(ratio)
-        cooling = np.where(dust_heats_gas, 0.0, mag_n)
-        heating = np.where(dust_heats_gas, mag_n, 0.0)
-        cooling = np.where(invalid, np.maximum(rate_n, 0.0), cooling)
-        heating = np.where(invalid, np.maximum(-rate_n, 0.0), heating)
-        return cooling, heating
-    return np.maximum(rate, 0.0), np.maximum(-rate, 0.0)
-
-
-def _grid_heat_cool_dataframes(values, overlay=False, y_param='density', x_param='crir'):
-    """Integrate heating/cooling per model over the (``y_param``, ``x_param``) subgrid.
-
-    Every other parameter is held at the current slider tokens; the two chosen
-    axes vary (default density and CRIR). Each component is volume-integrated KoSens-style
-    (``4*pi*r^2 * rate dr``, rates already per volume, with radius flipped, prepended, converted pc->cm),
-    and the gas-grain cooling channel is split into cooling vs dust->gas heating.
-
-    Returns ``dict(x=..., y=..., x_key=..., y_key=..., heat={label: arr},
-    cool={label: arr})`` with one entry per model (``x`` / ``y`` are log10 of the
-    physical parameter values), or ``None`` when unavailable.  ``overlay=True``
-    reads the attenuated twin of every main-grid model from the HDF5 overlay.
-    """
-    if not (_grid and _grid.get('has_hdf5')) or (overlay and not _overlay):
-        return None
-    base = _tokens_from_values(values)
-    if base is None:
-        return None
-    idx_y = _PARAM_IDX[y_param]
-    idx_x = _PARAM_IDX[x_param]
-    fixed = tuple((i, base[i]) for i in range(N_PARAMS) if i not in (idx_y, idx_x))
-    fixed = fixed + (('overlay', _overlay.get('directory')),) if overlay else fixed
-    cache_key = fixed + (('y', y_param), ('x', x_param))
-    if cache_key in _heatcool_crir_cache:
-        return _heatcool_crir_cache[cache_key]
-
-    y_def = PARAM_DEFS[idx_y]
-    x_def = PARAM_DEFS[idx_x]
-    y_vals, x_vals = [], []
-    heat_acc = {lbl: [] for lbl, _ in _heat_components}
-    heat_acc[_GAS_GRAIN_HEAT_LABEL] = []
-    cool_acc = {lbl: [] for lbl, _ in _cool_components}
-
-    n_fixed = len(fixed) - int(bool(overlay))
-    preload_models((_overlay_path_for_tokens(t) if overlay else p)
-                   for t, p in _grid['files'].items()
-                   if not any(t[i] != tok for i, tok in fixed[:n_fixed]))
-    for tokens, path in _grid['files'].items():
-        if any(tokens[i] != tok for i, tok in fixed[:len(fixed) - int(bool(overlay))]):
-            continue
-        if overlay:
-            path = _overlay_path_for_tokens(tokens)
-            if not path:
-                continue
-        model = get_model(path)
-        if model is None or model.get('heat') is None or model.get('radius') is None:
-            continue
-        radius = np.asarray(model['radius'], dtype=float)
-        nH = np.asarray(model['nH'], dtype=float)
-        if radius.size == 0 or nH.size == 0:
-            continue
-        r_comb = np.insert(radius[::-1], 0, 0.0) * PC_TO_CM
-        m = r_comb.size
-        # Rates are already per volume (erg cm⁻³ s⁻¹): no density weight
-        # (KoSens ``total_heating_cooling_calculation``).
-        shell = 4.0 * np.pi * r_comb ** 2
-
-        def _integrate(col):
-            c_comb = np.insert(col[::-1], 0, col[::-1][0])
-            k = min(m, c_comb.size)
-            return float(np.trapezoid(shell[:k] * c_comb[:k], r_comb[:k]))
-
-        y_vals.append(float(np.log10(y_def['decode'](tokens[idx_y]))))
-        x_vals.append(float(np.log10(x_def['decode'](tokens[idx_x]))))
-
-        heat = np.asarray(model['heat'], dtype=float)
-        for lbl, idx in _heat_components:
-            if idx < heat.shape[1]:
-                heat_acc[lbl].append(_integrate(heat[:, idx]))
-            else:
-                heat_acc[lbl].append(np.nan)
-
-        cool = model.get('cool')
-        cool = np.asarray(cool, dtype=float) if cool is not None else None
-        tgas, tdust = model.get('tgas'), model.get('tdust')
-        gg_heat = np.nan
-        for lbl, idx in _cool_components:
-            if cool is None or idx >= cool.shape[1]:
-                cool_acc[lbl].append(np.nan)
-                continue
-            col = cool[:, idx]
-            if _is_gas_grain_cooling_label(lbl):
-                c_comb = np.insert(col[::-1], 0, col[::-1][0])
-                cool_shell, heat_shell = _gas_grain_shell_split(c_comb, tgas, tdust)
-                k = min(m, cool_shell.size)
-                cool_acc[lbl].append(
-                    float(np.trapezoid(shell[:k] * cool_shell[:k], r_comb[:k])))
-                kh = min(m, heat_shell.size)
-                gg_heat = float(np.trapezoid(shell[:kh] * heat_shell[:kh], r_comb[:kh]))
-            else:
-                cool_acc[lbl].append(_integrate(col))
-        heat_acc[_GAS_GRAIN_HEAT_LABEL].append(gg_heat)
-
-    if not y_vals:
-        return None
-    result = {
-        'x': np.asarray(x_vals, dtype=float),
-        'y': np.asarray(y_vals, dtype=float),
-        'x_key': x_param,
-        'y_key': y_param,
-        'heat': {lbl: np.asarray(v, dtype=float) for lbl, v in heat_acc.items()},
-        'cool': {lbl: np.asarray(v, dtype=float) for lbl, v in cool_acc.items()},
-    }
-    gg = result['heat'].get(_GAS_GRAIN_HEAT_LABEL)
-    if gg is None or not np.any(np.isfinite(gg) & (gg != 0.0)):
-        result['heat'].pop(_GAS_GRAIN_HEAT_LABEL, None)
-    _heatcool_crir_cache[cache_key] = result
-    return result
-
-
-def _select_panel(data, y_val):
-    """Row indices for models at ``log10(y) = y_val``, ordered by ascending x.
-
-    ``atol`` absorbs the rounding of the panel-value options (ζ = 2e-17 is
-    log10 = -16.699, offered as -16.699).
-    """
-    idx = np.where(np.isclose(data['y'], y_val, atol=1e-3))[0]
-    if idx.size == 0:
-        return None, None
-    order = idx[np.argsort(data['x'][idx])]
-    return order, data['x'][order]
 
 
 def _apply_crir_layout(fig, theme, height, title='', legends='single'):
@@ -3269,37 +423,6 @@ def fig_heat_cool_share_bars(datasets, densities, min_rate=0.0, min_points=2,
     return _apply_crir_layout(fig, theme, height=900, legends='heat_cool', title=title)
 
 
-_REGIME_COLORS = ('#1f77b4', '#d62728', '#ff7f0e', '#e377c2')
-
-
-def _regime_diff_grid(data, kind, label_1, label_2, xs, ys):
-    """``rate_1 − rate_2`` on the (y, x) model grid (NaN where no model)."""
-    block = data[kind]
-    grid = np.full((len(ys), len(xs)), np.nan)
-    if label_1 not in block or label_2 not in block:
-        return grid
-    ix = {round(v, 6): j for j, v in enumerate(xs)}
-    iy = {round(v, 6): i for i, v in enumerate(ys)}
-    for k, (yv, xv) in enumerate(zip(data['y'], data['x'])):
-        i, j = iy.get(round(float(yv), 6)), ix.get(round(float(xv), 6))
-        if i is not None and j is not None:
-            grid[i, j] = block[label_1][k] - block[label_2][k]
-    return grid
-
-
-def _cell_edge_range(vals, lim):
-    """Axis range covering whole cells of the grid values inside ``lim`` (log10)."""
-    v = np.asarray(vals, float)
-    if v.size < 2:
-        return None
-    mid = 0.5 * (v[1:] + v[:-1])
-    edges = np.concatenate(([2 * v[0] - mid[0]], mid, [2 * v[-1] - mid[-1]]))
-    inside = np.nonzero((v >= lim[0] - 1e-9) & (v <= lim[1] + 1e-9))[0] if lim else np.arange(v.size)
-    if not inside.size:
-        return None
-    return [float(edges[inside[0]]), float(edges[inside[-1] + 1])]
-
-
 def fig_rate_regime_boundary(data, label_1, label_2, kind='heat', data_atten=None,
                              y_label='log\u2081\u2080(n) [cm\u207B\u00B3]', x_lim=None,
                              y_lim=None, theme='light'):
@@ -3375,11 +498,6 @@ def _legend_box(fig, name, color, group, legend='legend'):
                     line=dict(color='#1f1f1f', width=0.6))))
 
 
-def _empty_panel_note(fig, row, col, text='No models'):
-    fig.add_annotation(text=text, showarrow=False, xref='x domain', yref='y domain',
-                       x=0.5, y=0.5, row=row, col=col)
-
-
 def fig_heating_contributions_vs_crir(data, densities, threshold=0.01, theme='light'):
     """Normalized stacked heating (0->+1) / cooling (0->-1) contributions vs x."""
     dens_list = [float(d) for d in (densities or [])]
@@ -3440,106 +558,11 @@ def fig_heating_contributions_vs_crir(data, densities, threshold=0.01, theme='li
                               + _hc_sym(data['x_key']))
 
 
-def _grid_model_triples(base, free):
-    """``(tokens, chem_path, struct_path)`` of every chemistry model whose tokens match
-    ``base`` outside the ``free`` parameter keys.
-
-    With an HDF5 structure grid each model's chemistry file is found like ``chem_file``
-    (exact tokens, else embedded physical parameters: chem filenames can drop axes);
-    ``struct_path`` is None on a chemistry-only grid.  Models without chemistry are skipped.
-    """
-    free_idx = {_PARAM_IDX[k] for k in free}
-    fixed = [(i, base[i]) for i in range(N_PARAMS) if i not in free_idx]
-    if _grid_has_hdf5():
-        phys = _grid.get('phys_by_path') or {}
-        triples = [(t, _chem_path_for_store(_chem, t)
-                    or _chem_path_for_phys(_chem, phys.get(s)), s)
-                   for t, s in (_grid.get('files') or {}).items()]
-    else:
-        triples = [(t, p, None) for t, p in (_chem.get('files') or {}).items()]
-    return [(t, p, s) for t, p, s in triples
-            if p and not any(t[i] != tok for i, tok in fixed)]
-
-
 def _seq_colours(n, theme='light'):
     """``n`` colours along Plasma, without the end that vanishes on the background
     (yellow on white, dark blue on black)."""
     lo, hi = (0.0, 0.85) if _parse_plot_theme(theme) == 'light' else (0.2, 1.0)
     return sample_colorscale('Plasma', list(np.linspace(lo, hi, n)) if n > 1 else [lo])
-
-
-def _chem_abundance(path, species, n_h):
-    """x(species) = n(species)/n_H per depth from the chemistry file's ``Densities`` set."""
-    try:
-        with h5py.File(path, 'r') as hf:
-            dpath = f'{CHEM_GROUP}/{species}/Densities {species}'
-            if dpath not in hf:
-                return None
-            n = np.asarray(hf[dpath][:], dtype=float).ravel()
-    except OSError:
-        return None
-    if n_h is None or np.size(n_h) != n.size:
-        return None
-    return n / np.asarray(n_h, dtype=float)
-
-
-def _family_profiles(values, vary, species, mode, top_k=3, context='fH2'):
-    """Depth profiles of the models along ``vary`` (H3+ report Fig. 5, any species).
-
-    Other parameters are held at the slider tokens.  Per model:
-      * ``x``: x(species) = n/n_H vs A_V (chemistry ``Densities`` / ``protdens``);
-      * ``ctx``: f_H2 = 2 n(H2)/n_H (``context='fH2'``) or x(context species);
-      * ``local[label]``: local share of the ``mode`` rate in each depth cell,
-            s_j(A_V) = |R_j(A_V)| / Σ_i |R_i(A_V)|     (NaN where Σ_i |R_i| = 0).
-    The ``top_k`` reactions are those with the largest integrated share
-    (``compute_reaction_contributions``, as the grid-share figure) in any model.
-    Returns ``dict(models=[...], shown=[labels], vary=vary, fixed=[(key, value)])``.
-    """
-    if not _chem or not species:
-        return None
-    base = _tokens_from_values(values)
-    if base is None:
-        return None
-    vdef = _param_def(vary)
-    models, best = [], {}
-    for tokens, path, struct in _grid_model_triples(base, (vary,)):
-        data = get_reaction_data(path, species, mode, cache=False)
-        if data is None:
-            continue
-        chem = get_chem_model(path) or {}
-        smod = (get_model(struct) if struct else None) or {}
-        n_h = chem.get('nH', smod.get('nH'))
-        mat = np.abs(np.asarray(data['matrix'], dtype=float))
-        tot = mat.sum(axis=1)
-        with np.errstate(invalid='ignore', divide='ignore'):
-            local = np.where(tot[:, None] > 0, mat / tot[:, None], np.nan)
-        base_model = smod or chem
-        stats = compute_reaction_contributions(
-            data['matrix'], {**base_model, 'av': base_model.get('av', data['av'])}, species)
-        for j, st in stats.items():
-            f = st.get('fraction_pct', np.nan)
-            if np.isfinite(f):
-                lab = data['labels'][j]
-                best[lab] = max(best.get(lab, 0.0), f)
-        if context == 'fH2':
-            ctx = _chem_abundance(path, 'H2', n_h)
-            ctx = None if ctx is None else 2.0 * ctx
-        else:
-            ctx = _chem_abundance(path, context, n_h)
-        models.append(dict(value=float(np.log10(vdef['decode'](tokens[_PARAM_IDX[vary]]))),
-                           av=data['av'], x=_chem_abundance(path, species, n_h), ctx=ctx,
-                           local={lab: local[:, j] for j, lab in enumerate(data['labels'])}))
-    if not models:
-        return None
-    models.sort(key=lambda m: m['value'])
-    shown = sorted(best, key=best.get, reverse=True)[:max(1, int(top_k))]
-    fixed = [(p['key'], p['decode'](base[i])) for i, p in enumerate(PARAM_DEFS)
-             if p['key'] != vary
-             and len(((_grid or {}).get('axis_tokens') or {}).get(p['key'], [])) > 1]
-    return dict(models=models, shown=shown, vary=vary, fixed=fixed)
-
-
-_FAMILY_DASHES = ('solid', 'dash', 'dot', 'dashdot', 'longdash', 'longdashdot')
 
 
 def fig_family_profiles(fam, species, mode, context='fH2', theme='light'):
@@ -3599,73 +622,6 @@ def fig_family_profiles(fam, species, mode, context='fH2', theme='light'):
     fig.update_layout(legend_title_text='<b>Models</b>',
                       legend2_title_text='<b>Reactions</b>')
     return fig
-
-
-def _grid_reaction_shares(values, species, mode, y_param='density', x_param='crir'):
-    """Integrated share of every ``mode`` reaction of ``species`` per chemistry model.
-
-    The (``y_param``, ``x_param``) subgrid varies (of the HDF5 structure grid when
-    loaded, each model paired with its chemistry file as ``chem_file`` does; else of
-    the chemistry grid); every other parameter is held at the current slider
-    tokens.  Per model the share is the KoSens ``fractional_contribution``
-    of ``compute_reaction_contributions``:
-        f_j = ∫ 4π r² R_j dr / ∫ 4π r² R_tot dr      (R in cm⁻³ s⁻¹; Σ_j f_j = 1)
-    with the structure model when the HDF5 grid has it, else |R| integrated over A_V.
-    A reaction with zero rate in a model has f_j = 0 there.
-
-    Returns ``dict(x, y, x_key, y_key, shares={label: f_j per model})`` (``x`` /
-    ``y`` log10 of the physical values, like ``_grid_heat_cool_dataframes``), or None.
-    """
-    if not _chem or not species:
-        return None
-    base = _tokens_from_values(values)
-    if base is None:
-        return None
-    idx_y, idx_x = _PARAM_IDX[y_param], _PARAM_IDX[x_param]
-    fixed = tuple((i, base[i]) for i in range(N_PARAMS) if i not in (idx_y, idx_x))
-    key = ('grid-share', species, mode, y_param, x_param, fixed,
-           _grid.get('directory') if _grid_has_hdf5() else None)
-    if key in _reaction_cache:  # reset with the chemistry grid on every reload
-        return _reaction_cache[key]
-    y_def, x_def = PARAM_DEFS[idx_y], PARAM_DEFS[idx_x]
-    xs, ys, per_model = [], [], []
-    for tokens, path, struct in _grid_model_triples(base, (y_param, x_param)):
-        data = get_reaction_data(path, species, mode, cache=False)
-        if data is None:
-            continue
-        model = (get_model(struct) if struct else None) or get_chem_model(path) or {}
-        model = {**model, 'av': model.get('av', data['av'])}
-        stats = compute_reaction_contributions(data['matrix'], model, species)
-        labels = data['labels']
-        per_model.append({labels[j]: st['fraction_pct'] / 100.0 for j, st in stats.items()
-                          if np.isfinite(st.get('fraction_pct', np.nan))})
-        ys.append(float(np.log10(y_def['decode'](tokens[idx_y]))))
-        xs.append(float(np.log10(x_def['decode'](tokens[idx_x]))))
-    if not per_model:
-        return None
-    names = sorted({lab for d in per_model for lab in d})
-    result = dict(x=np.asarray(xs), y=np.asarray(ys), x_key=x_param, y_key=y_param,
-                  shares={lab: np.array([d.get(lab, 0.0) for d in per_model]) for lab in names})
-    _reaction_cache[key] = result
-    return result
-
-
-def _group_shares(data, species, mode, by='partner'):
-    """``_grid_reaction_shares`` data with shares summed per group.
-
-    ``by='partner'``: ``chem_network.reaction_partner`` (H3+ report Fig. 7);
-    ``by='process'``: ``chem_network.reaction_process`` (photo, CR, grain, e⁻
-    recombination, ion–neutral, neutral–neutral).  Shares add, so every model
-    still sums to 1.
-    """
-    if not data:
-        return data
-    grouped = {}
-    for lab, arr in data['shares'].items():
-        key = (chem_network.reaction_process(lab) if by == 'process'
-               else chem_network.reaction_partner(lab, species, mode))
-        grouped[key] = grouped.get(key, 0.0) + np.asarray(arr, dtype=float)
-    return {**data, 'shares': grouped}
 
 
 def fig_reaction_shares_vs_param(form, destr, panels, species, top_n=3, theme='light',
@@ -3765,23 +721,6 @@ def fig_reaction_shares_vs_param(form, destr, panels, species, top_n=3, theme='l
     return fig
 
 
-def _top_n_rate_channels(block, cols, rows, top_n, min_rate):
-    """Channels in the top ``top_n`` by |rate| in at least one model of ``rows``.
-
-    KoSens ``plot_absolute_heating_cooling_vs_crir(top_n=…)``: entries below
-    ``min_rate`` are ignored for the ranking; totals still sum every channel.
-    """
-    if not top_n or top_n <= 0 or not cols or rows.size == 0:
-        return list(cols)
-    mat = np.abs(np.array([block[c][rows] for c in cols], dtype=float))
-    mat = np.where(np.isfinite(mat) & (mat >= min_rate) & (mat > 0), mat, -np.inf)
-    keep = set()
-    for j in range(mat.shape[1]):
-        top = np.argsort(mat[:, j])[::-1][:int(top_n)]
-        keep.update(int(i) for i in top if np.isfinite(mat[i, j]))
-    return [c for i, c in enumerate(cols) if i in keep]
-
-
 def fig_absolute_heating_cooling_vs_crir(data, densities, min_rate=0.0,
                                          min_points=2, show_totals=True, theme='light',
                                          top_n=None):
@@ -3875,92 +814,6 @@ def fig_absolute_heating_cooling_vs_crir(data, densities, min_rate=0.0,
 
 # --- Abundance PDF ----------------------------------------------------------
 
-def _col_dens_profile_key(species):
-    """Per-depth column-density profile key ``cd_prof_<name>`` (KoSens)."""
-    return 'cd_prof_' + tot_col_dens_hdf5_key(species)[len('cd_'):]
-
-
-def _col_dens_profile_from_file(filepath, species):
-    """Read the per-depth column-density profile for ``species`` from one file."""
-    cache_key = (filepath, species)
-    if cache_key in _col_dens_profile_cache:
-        return _col_dens_profile_cache[cache_key]
-    key = _col_dens_profile_key(species)
-    prof = None
-    if key in _field_map:
-        path, idx = _field_map[key]
-        try:
-            with h5py.File(filepath, 'r') as hf:
-                arr = np.asarray(hf[path][:], dtype=float)
-            arr = np.squeeze(arr)
-            idx = int(idx)
-            if arr.ndim == 1:
-                prof = arr
-            elif arr.ndim == 2:
-                if idx < arr.shape[1]:
-                    prof = arr[:, idx]
-                elif idx < arr.shape[0]:
-                    prof = arr[idx, :]
-        except (OSError, KeyError, TypeError, ValueError):
-            prof = None
-    _col_dens_profile_cache[cache_key] = prof
-    return prof
-
-
-# Per-depth x quantities of the abundance PDF: key -> (axis title, log10?).
-_APDF_X = {
-    'zeta_n': ('log(\u03B6_H / n_H) [cm\u00B3 s\u207B\u00B9]', True),
-    'Av': ('A_V [mag]', False),
-    'nH': ('log n_H [cm\u207B\u00B3]', True),
-    'NH': ('log N_H [cm\u207B\u00B2]', True),
-    'NH2': ('log N(H\u2082) [cm\u207B\u00B2]', True),
-}
-
-
-def _apdf_x_raw(model, xvar):
-    """Per-depth x values: local ζ_H/n_H (``'zeta_n'``) or a Profiles x quantity."""
-    if xvar != 'zeta_n':
-        return _x_raw(model, xvar)
-    cosray, nH = model.get('cosray'), model.get('nH')
-    if cosray is None or nH is None:
-        return None
-    c, p = np.asarray(cosray, dtype=float), np.asarray(nH, dtype=float)
-    n = min(c.size, p.size)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        return c[:n] / p[:n]
-
-
-def _abundance_xy(x_arr, y_arr, log_x=True):
-    """(x or log10 x, log10 abundance) for valid depth points."""
-    x = np.asarray(x_arr, dtype=float)
-    y = np.asarray(y_arr, dtype=float)
-    n = min(x.size, y.size)
-    if n == 0:
-        return np.zeros(0), np.zeros(0)
-    x, y = x[:n], y[:n]
-    valid = np.isfinite(x) & np.isfinite(y) & (y > 0) & ((x > 0) if log_x else True)
-    if not np.any(valid):
-        return np.zeros(0), np.zeros(0)
-    return (np.log10(x[valid]) if log_x else x[valid]), np.log10(y[valid])
-
-
-def _binned_profile(x, y, n_bins=50, statistic='mean'):
-    """KoSens ``_binned_profile``: statistic of y within equal-width x bins."""
-    x = np.asarray(x, dtype=float)
-    y = np.asarray(y, dtype=float)
-    if x.size == 0:
-        return np.zeros(0), np.zeros(0)
-    edges = np.linspace(x.min(), x.max(), int(n_bins) + 1)
-    ids = np.digitize(x, edges)
-    func = np.median if statistic == 'median' else np.mean
-    bx, by = [], []
-    for b in range(1, int(n_bins) + 1):
-        mask = ids == b
-        if np.any(mask):
-            bx.append(func(x[mask]))
-            by.append(func(y[mask]))
-    return np.asarray(bx), np.asarray(by)
-
 
 def _abundance_pdf_collect(values, species, dens_choice, xvar='zeta_n', split_key='crir'):
     """Collect per-model (split value, x, y) points over the grid.
@@ -3971,7 +824,7 @@ def _abundance_pdf_collect(values, species, dens_choice, xvar='zeta_n', split_ke
     surface value of the ζ_H profile, as KoSens), or ``None`` for no split.
     Returns a list of ``(split_value, x_arr, y_arr)``.
     """
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return None
     base = _tokens_from_values(values)
     if base is None:
@@ -3979,11 +832,11 @@ def _abundance_pdf_collect(values, species, dens_choice, xvar='zeta_n', split_ke
     pooled = {_PARAM_IDX[k] for k in _g3d_axes()}
     fixed = [(i, base[i]) for i in range(N_PARAMS) if i not in pooled]
     log_x = _APDF_X.get(xvar, _APDF_X['zeta_n'])[1]
-    sp_idx = _grid.get('species_idx', {}).get(species)
+    sp_idx = state._grid.get('species_idx', {}).get(species)
     out = []
-    preload_models(p for t, p in _grid['files'].items()
+    preload_models(p for t, p in state._grid['files'].items()
                    if not any(t[i] != tok for i, tok in fixed))
-    for tokens, path in _grid['files'].items():
+    for tokens, path in state._grid['files'].items():
         if any(tokens[i] != tok for i, tok in fixed):
             continue
         model = get_model(path)
@@ -4009,36 +862,6 @@ def _abundance_pdf_collect(values, species, dens_choice, xvar='zeta_n', split_ke
     return out
 
 
-def _apdf_split_value(model, tokens, split_key):
-    """Panel value of one model: log10 of the split parameter (None = no split)."""
-    if split_key not in _PARAM_IDX:
-        return None
-    if split_key == 'crir':
-        cosray = model.get('cosray')
-        v = float(np.asarray(cosray, dtype=float)[0]) if cosray is not None \
-            and np.size(cosray) else np.nan
-    else:
-        v = _physical_param_value(split_key, tokens[_PARAM_IDX[split_key]], tokens=tokens)
-    if not _param_def(split_key)['logscale']:
-        return round(float(v), 2) if np.isfinite(v) else None
-    return round(float(np.log10(v)), 1) if np.isfinite(v) and v > 0 else None
-
-
-def _apdf_split_title(split_key, v):
-    pdef = _param_def(split_key)
-    sym = '\u03B6_H' if split_key == 'crir' else _PLANE_AXIS_SHORT[split_key][1]
-    unit = f' {pdef["unit"]}' if pdef['unit'] else ''
-    return f'{sym} = 10^{v:.1f}{unit}' if pdef['logscale'] else f'{sym} = {v:g}{unit}'
-
-
-
-_APDF_YLABEL = {
-    'rel': 'log \u03C7 (n/n_H)',
-    'number': 'log n [cm\u207B\u00B3]',
-    'column': 'log N [cm\u207B\u00B2]',
-}
-
-
 def _add_abundance_hist2d(fig, row, col, xs, ys, n_bins, log_color, show_cbar):
     if xs.size == 0:
         _empty_panel_note(fig, row, col, 'No data')
@@ -4061,34 +884,6 @@ def _add_abundance_hist2d(fig, row, col, xs, ys, n_bins, log_color, show_cbar):
                   if show_cbar else None),
         hovertemplate='\u03B6/n_H=%{x:.2f}<br>abund=%{y:.2f}<br>%{z:.2f}<extra></extra>'),
         row=row, col=col)
-
-
-def _grid_trend_data(values, quantity, x_param, line_param):
-    """One grid scalar per model of the (``x_param``, ``line_param``) subgrid.
-
-    Every other parameter is held at the slider tokens.  ``quantity`` is any
-    ``get_grid_scalar`` key (``species:X``, ``cdens:X``, ``colavg:X``, ``tgas_col``, …).
-    Returns ``dict(x, line, val)`` with ``x`` / ``line`` log10 of the physical values.
-    """
-    if not (_grid and _grid.get('has_hdf5')) or x_param == line_param:
-        return None
-    base = _tokens_from_values(values)
-    if base is None:
-        return None
-    ix, il = _PARAM_IDX[x_param], _PARAM_IDX[line_param]
-    fixed = [(i, base[i]) for i in range(N_PARAMS) if i not in (ix, il)]
-    xdef, ldef = PARAM_DEFS[ix], PARAM_DEFS[il]
-    rows = []
-    for tokens, path in (_grid.get('files') or {}).items():
-        if any(tokens[i] != tok for i, tok in fixed):
-            continue
-        rows.append((float(np.log10(xdef['decode'](tokens[ix]))),
-                     float(np.log10(ldef['decode'](tokens[il]))),
-                     get_grid_scalar(path, quantity)))
-    if not rows:
-        return None
-    x, line, val = (np.array(c, dtype=float) for c in zip(*rows))
-    return dict(x=x, line=line, val=val)
 
 
 def fig_grid_trend(data, quantity, x_param, line_param, theme='light'):
@@ -4190,300 +985,10 @@ def fig_abundance_pdf(values, species, dens_choice='rel', n_bins=100,
     return fig
 
 
-def get_reaction_data(filepath, species, mode, cache=True):
-    """Load (and cache) the reaction-rate matrix + av for one species/mode.
-
-    Returns dict with keys 'av' (n_depth,), 'matrix' (n_depth, n_reac),
-    'labels' (list[str]); or None if unavailable.  ``cache=False`` (grid-wide
-    loops) reads without keeping the matrix in memory.
-    """
-    cache_key = (filepath, species, mode)
-    if cache_key in _reaction_cache:
-        return _reaction_cache[cache_key]
-    dset_kind = 'Formation' if mode == 'formation' else 'Destruction'
-    dpath = f'{CHEM_GROUP}/{species}/{dset_kind} rates {species}'
-    try:
-        with h5py.File(filepath, 'r') as hf:
-            if dpath not in hf:
-                return None
-            matrix = np.asarray(hf[dpath][:], dtype=float)
-            av = np.asarray(hf[CHEM_POS][:], dtype=float)[:, 0]
-    except (KeyError, OSError, IndexError):
-        return None
-    labels = _chem_labels_for_file(filepath, species, mode)
-    # Pad/truncate labels to match matrix columns.
-    if len(labels) < matrix.shape[1]:
-        labels = list(labels) + [f'reaction {i}' for i in range(len(labels), matrix.shape[1])]
-    data = dict(av=av, matrix=matrix, labels=labels[:matrix.shape[1]])
-    if cache:
-        _reaction_cache[cache_key] = data
-    return data
-
-
-def select_top_reactions(matrix, av, top_n):
-    """Reproduce the top_reactions_plot selection: a reaction is kept if it is in
-    the top-N (by |rate|) at *any* depth point.  Returned indices are ordered by
-    integrated |rate| over the depth axis (most important first).
-    """
-    if matrix is None or matrix.size == 0:
-        return []
-    absM = np.abs(matrix)
-    active = np.where(np.any(matrix != 0, axis=0))[0]
-    if active.size == 0:
-        return []
-    top_n = max(1, int(top_n))
-    selected = set()
-    for i in range(matrix.shape[0]):
-        row = absM[i, active]
-        order = active[np.argsort(row)[::-1][:top_n]]
-        selected.update(int(j) for j in order)
-    importance = {j: float(np.trapezoid(absM[:, j], av)) for j in selected}
-    return sorted(selected, key=lambda j: importance[j], reverse=True)
-
-
-def _parse_react_ranking(value):
-    allowed = {o['value'] for o in REACT_RANKING_OPTIONS}
-    return value if value in allowed else DEFAULT_REACT_RANKING
-
-
-def sort_reactions_by_ranking(order, stats, ranking_metric):
-    """Order selected reactions by KoSens ``ranking_metric``."""
-
-    def _key(j):
-        st = stats.get(j, {})
-        if ranking_metric == 'mass_weighted_rate':
-            v = st.get('weighted_rate', np.nan)
-        else:
-            v = st.get('fraction_pct', np.nan)
-        return v if np.isfinite(v) else -np.inf
-
-    return sorted(order, key=_key, reverse=True)
-
-
-def _reaction_legend_label(lab, stats_j, ranking_metric):
-    """Legend / hover primary metric label."""
-    wrate = stats_j.get('weighted_rate', np.nan)
-    pct = stats_j.get('fraction_pct', np.nan)
-    if ranking_metric == 'mass_weighted_rate' and np.isfinite(wrate):
-        return f'{lab} ({wrate:.2e})'
-    if np.isfinite(pct):
-        return f'{lab} ({pct:.1f}%)'
-    return lab
-
-
 # --- Label helpers ------------------------------------------------------------
-
-_SUP = str.maketrans('0123456789-', '\u2070\u00B9\u00B2\u00B3\u2074\u2075\u2076\u2077\u2078\u2079\u207B')
-
-
-def _sup(n):
-    return str(n).translate(_SUP)
-
-
-def _sci_label(v):
-    """Compact scientific label with unicode superscripts, e.g. 10\u00B3 or 3.0\u00D710\u00B2."""
-    if v == 0 or not np.isfinite(v):
-        return '0'
-    exp = int(np.floor(np.log10(abs(v))))
-    man = v / 10.0 ** exp
-    if abs(man - 1) < 0.02:
-        return f'10{_sup(exp)}'
-    return f'{man:.1f}\u00D710{_sup(exp)}'
-
-
-def _atten_disp(token):
-    try:
-        return f'{int(round(float(token))):02d}'
-    except (TypeError, ValueError):
-        return str(token)
-
-
-def _format_phys_number(val):
-    """Format an HDF5 / decoded physical value for the info bar and sliders."""
-    if val is None:
-        return '—'
-    try:
-        val = float(val)
-    except (TypeError, ValueError):
-        return str(val)
-    if not np.isfinite(val):
-        return '—'
-    if val == 0:
-        return '0'
-    av = abs(val)
-    if av >= 1e4 or av < 1e-3:
-        return f'{val:.4g}'
-    return f'{val:.6g}'
-
-
-def _phys_lookup(filepath, key):
-    """Actual HDF5 value for ``key`` if this file was tagged from metadata."""
-    if not filepath:
-        return None
-    for store in (_grid, _overlay, _chem, _chem_overlay):
-        phys = (store or {}).get('phys_by_path', {}).get(filepath)
-        if phys and phys.get(key) is not None:
-            return phys[key]
-    return None
-
-
-def _path_for_param_token(key, token, store=None):
-    """A model file whose encoded token on ``key`` matches ``token``."""
-    store = store or _grid
-    files = (store or {}).get('files') or {}
-    idx = _PARAM_IDX.get(key)
-    if idx is None:
-        return None
-    for tokens, path in files.items():
-        if len(tokens) > idx and tokens[idx] == token:
-            return path
-    return None
-
-
-def _chem_model_path(values):
-    """Chemistry HDF5 path for the current slider selection."""
-    return chem_file(values) or chem_overlay_file(values)
-
-
-def get_chem_model(filepath):
-    """Minimal depth model from a chemistry HDF5 (A_V axis; structure when present)."""
-    if not filepath:
-        return None
-    if filepath in _profile_cache:
-        return _profile_cache[filepath]
-    try:
-        with h5py.File(filepath, 'r') as hf:
-            av = np.asarray(hf[CHEM_POS][:], dtype=float)[:, 0]
-            model = dict(av=av)
-            fmap = _hdf5_wanted_field_map(hf, {'protdens', 'radius', 'distance', KEY_NH2_PROFILE})
-            if KEY_NH2_PROFILE in fmap:
-                nh2 = _hdf5_column_floats(hf, *fmap[KEY_NH2_PROFILE])
-                if nh2 is not None:
-                    model['nh2_profile'] = nh2
-            if 'protdens' in fmap:
-                nH = _hdf5_column_floats(hf, *fmap['protdens'])
-                if nH is not None:
-                    model['nH'] = nH
-            radius_key = 'radius' if 'radius' in fmap else (
-                'distance' if 'distance' in fmap else None)
-            if radius_key:
-                radius = _hdf5_column_floats(hf, *fmap[radius_key])
-                if radius is not None and radius.size:
-                    rad = np.asarray(radius, dtype=float)
-                    if np.nanmax(rad) > 1e15:
-                        rad = rad / PC_TO_CM
-                    model['radius'] = rad
-            dens = _read_optional(hf, DENS_PATH)
-            if dens is not None:
-                model['dens'] = dens
-            rel = _read_optional(hf, RELDENS_PATH)
-            if rel is not None:
-                model['rel'] = rel
-    except (OSError, KeyError, IndexError):
-        return None
-    _profile_cache[filepath] = model
-    return model
-
-
-def _same_data_path(path_a, path_b):
-    if not path_a or not path_b:
-        return False
-    try:
-        return os.path.samefile(path_a, path_b)
-    except (OSError, ValueError):
-        return os.path.normpath(path_a) == os.path.normpath(path_b)
-
-
-def _physical_param_value(key, token, filepath=None, tokens=None):
-    """Prefer the HDF5 number; fall back to decoding the grid token."""
-    path = filepath
-    if path is None and tokens is not None:
-        path = (_grid.get('files') or {}).get(tuple(tokens))
-        if path is None and _overlay:
-            path = (_overlay.get('files') or {}).get(tuple(tokens))
-    value = _phys_lookup(path, key)
-    if value is not None:
-        return float(value)
-    if path is None:
-        path = _path_for_param_token(key, token)
-        if path is None and _chem:
-            path = _path_for_param_token(key, token, store=_chem)
-        if path is None and _chem_overlay:
-            path = _path_for_param_token(key, token, store=_chem_overlay)
-        value = _phys_lookup(path, key)
-        if value is not None:
-            return float(value)
-    return PARAM_DEFS[_PARAM_IDX[key]]['decode'](token)
-
-
-def _param_token_disp(sdef, token):
-    """Slider / slice title text for one parameter token."""
-    if sdef['key'] == 'atten':
-        return _atten_disp(token)
-    return _format_phys_number(_physical_param_value(sdef['key'], token))
-
-
-def param_value_label(param, token):
-    """Physical value formatted for a parameter (HDF5 value when available)."""
-    if param['key'] == 'atten':
-        return _atten_disp(token)
-    val = _physical_param_value(param['key'], token)
-    return _sci_label(val)
-
-
-def build_marks(param, axis_tokens=None):
-    """Slider marks for a parameter (decoded values), thinned to <=9 labels."""
-    tokens = (axis_tokens or _grid['axis_tokens'])[param['key']]
-    n = len(tokens)
-    max_marks = 9
-    step = max(1, (n - 1) // (max_marks - 1)) if n > 1 else 1
-    indices = list(range(0, n, step))
-    if (n - 1) not in indices:
-        indices.append(n - 1)
-    return {i: param_value_label(param, tokens[i]) for i in indices}
-
-
-def format_species_html(name):
-    """Render a KOSMA-tau species name with HTML sub/superscripts for plotly."""
-    if not name:
-        return name
-    # Leading isotope number -> superscript prefix (e.g. 13CO -> <sup>13</sup>CO).
-    out = []
-    i = 0
-    n = len(name)
-    if name[0].isdigit():
-        j = 0
-        while j < n and name[j].isdigit():
-            j += 1
-        out.append(f'<sup>{name[:j]}</sup>')
-        i = j
-    while i < n:
-        c = name[i]
-        if c == '+':
-            out.append('<sup>+</sup>')
-        elif c == '-':
-            out.append('<sup>\u2212</sup>')
-        elif c.isdigit():
-            out.append(f'<sub>{c}</sub>')
-        else:
-            out.append(c)
-        i += 1
-    return ''.join(out)
 
 
 # --- Figure styling -----------------------------------------------------------
-
-def _parse_plot_theme(value):
-    return value if value in PLOT_THEMES else DEFAULT_PLOT_THEME
-
-
-def _parse_grid_colorscale(value):
-    allowed = {o['value'] for o in GRID_COLORMAP_OPTIONS}
-    return value if value in allowed else DEFAULT_GRID_COLORMAP
-
-
-def _theme_colors(theme='light'):
-    return PLOT_THEMES.get(_parse_plot_theme(theme), PLOT_THEMES['light'])
 
 
 def _base_layout(theme='light'):
@@ -4559,111 +1064,6 @@ def _apply_layout(fig, title, xlabel, xtype, xrange, ylabel, ytype, theme='light
     _apply_title_box(fig, title, theme, yshift=6)
 
 
-def _parse_x_min(value):
-    """Lower x-axis limit: a positive finite float, or None for the full HDF5 axis."""
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return None
-    return v if np.isfinite(v) and v > 0 else None
-
-
-# xvar -> (axis title, hover name)
-_XLABELS = {
-    'Av': ('A<sub>V</sub> (mag)', 'A_V'),
-    'nH': ('n<sub>H</sub> (cm<sup>-3</sup>)', 'n_H'),
-    'depth': ('depth from surface (pc)', 'depth'),
-    'NH': ('N<sub>H</sub> (cm<sup>-2</sup>)', 'N_H'),
-    'NH2': ('N(H<sub>2</sub>) (cm<sup>-2</sup>)', 'N(H2)'),
-}
-
-
-def _x_raw(model, xvar):
-    """Unmasked x-axis values for ``xvar``, or None when the model lacks the column.
-
-    ``depth`` = r_max − r (pc); ``NH`` = ∫ n_H dl from the surface (cm⁻²).
-    """
-    if xvar in ('depth', 'NH'):
-        radius = model.get('radius')
-        if radius is None or not np.size(radius):
-            return None
-        radius = np.asarray(radius, dtype=float)
-        if np.nanmax(radius) > 1e15:          # stored in cm
-            radius = radius / PC_TO_CM
-        depth = np.nanmax(radius) - radius
-        if xvar == 'depth':
-            return depth
-        nH = model.get('nH')
-        if nH is None or np.size(nH) != depth.size:
-            return None
-        order = np.argsort(depth)
-        col = np.empty_like(depth)
-        col[order] = cumulative_trapezoid(np.asarray(nH, dtype=float)[order],
-                                          depth[order] * PC_TO_CM, initial=0.0)
-        return col
-    key = {'nH': 'nH', 'NH2': 'nh2_profile'}.get(xvar, 'av')
-    arr = model.get(key)
-    return None if arr is None or not np.size(arr) else np.asarray(arr, dtype=float)
-
-
-def _xvals(model, xvar, xscale, x_min=None):
-    """Return (x_array, x_label, x_type, x_range) with an explicit axis range.
-
-    For ``type='log'`` Plotly expects ``range`` in log10 units.  For linear axes
-    the range is in physical data units.
-
-    ``x_min`` hides samples below it (any quantity); ``None`` keeps every HDF5
-    sample (log axes still omit non-positive values, which cannot be drawn).
-    A quantity missing from the model falls back to A_V, noted in the label.
-    """
-    xv = _x_raw(model, xvar)
-    xl = _XLABELS.get(xvar, _XLABELS['Av'])[0]
-    if xv is None:
-        xv = np.asarray(model['av'], dtype=float)
-        xl = f"{_XLABELS['Av'][0]}  ({_XLABELS.get(xvar, ('', xvar))[1]} not in this model)"
-        x_min = None
-
-    floor = _parse_x_min(x_min)
-    if floor is not None:
-        xv = np.where(xv >= floor, xv, np.nan)
-
-    pos = xv[np.isfinite(xv) & (xv > 0)]
-    if xscale == 'log' and pos.size:
-        xv = np.where(np.isfinite(xv) & (xv > 0), xv, np.nan)
-        lo_exp = float(np.floor(np.log10(pos.min())))
-        if floor is not None:
-            lo_exp = max(lo_exp, np.log10(floor))
-        xrange = [lo_exp, float(np.ceil(np.log10(pos.max())))]
-        xtype = 'log'
-    else:
-        finite = xv[np.isfinite(xv)]
-        if finite.size:
-            lo = float(np.nanmin(finite))
-            hi = float(np.nanmax(finite))
-        else:
-            lo, hi = (floor if floor is not None else 0.0), 1.0
-        if floor is not None:
-            lo = max(lo, floor)
-        if not np.isfinite(hi) or hi <= lo:
-            hi = lo * 1.02 if lo else 1.0
-        xrange = [lo, hi * 1.02]
-        xtype = 'linear'
-    return xv, xl, xtype, xrange
-
-
-def _x_array(model, xvar, xscale, x_min=None):
-    """x-array for a model, masked consistently with ``_xvals`` (for overlays)."""
-    xv = _x_raw(model, xvar)
-    if xv is None:
-        return None
-    floor = _parse_x_min(x_min)
-    if floor is not None:
-        xv = np.where(xv >= floor, xv, np.nan)
-    if xscale == 'log':
-        xv = np.where(np.isfinite(xv) & (xv > 0), xv, np.nan)
-    return xv
-
-
 def _line(fig, xv, yv, color, label, dash='solid', width=2, overlay=False):
     """Add one line trace; overlay traces are dashed, thinner and translucent."""
     if xv is None or yv is None:
@@ -4676,42 +1076,6 @@ def _line(fig, xv, yv, color, label, dash='solid', width=2, overlay=False):
         name=(label + ' \u00B7 att') if overlay else label,
         legendgroup=label,
     ))
-
-
-def find_h_h2_transition(model, xvar):
-    """x-coordinate (Av or nH) where x(H) = x(H2) (first crossing)."""
-    idx_h = _grid['species_idx'].get('H')
-    idx_h2 = _grid['species_idx'].get('H2')
-    rel = model.get('rel') if model else None
-    if idx_h is None or idx_h2 is None or rel is None or rel.ndim != 2:
-        return None
-    if idx_h >= rel.shape[1] or idx_h2 >= rel.shape[1]:
-        return None
-    ab_h = rel[:, idx_h].astype(float)
-    ab_h2 = rel[:, idx_h2].astype(float)
-    xv = _x_raw(model, xvar)
-    if xv is None:
-        return None
-
-    diff = ab_h - ab_h2
-    for i in range(len(diff) - 1):
-        if diff[i] >= 0 > diff[i + 1]:
-            x0, x1 = float(xv[i]), float(xv[i + 1])
-            d0, d1 = float(diff[i]), float(diff[i + 1])
-            frac = -d0 / (d1 - d0) if abs(d1 - d0) > 1e-100 else 0.5
-            if x0 > 0 and x1 > 0:
-                return 10 ** (np.log10(x0) + frac * (np.log10(x1) - np.log10(x0)))
-            return x0 + frac * (x1 - x0)
-    return None
-
-
-def add_h_h2_vline(fig, x_cross, theme='light'):
-    if x_cross is None:
-        return
-    t = _theme_colors(theme)
-    fig.add_shape(type='line', xref='x', yref='paper',
-                  x0=x_cross, x1=x_cross, y0=0, y1=1,
-                  line=dict(color=t['vline'], width=1, dash='dot'))
 
 
 def placeholder_fig(msg='Load a grid directory or HDF5 file to begin',
@@ -4728,18 +1092,6 @@ def placeholder_fig(msg='Load a grid directory or HDF5 file to begin',
         yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
     )
     return fig
-
-
-def _temperature(model, key, yscale):
-    arr = model.get(key) if model else None
-    if arr is None:
-        return None
-    arr = np.asarray(arr, dtype=float)
-    if arr.size == 0:
-        return None
-    if yscale == 'log':
-        arr = np.where(arr > 0, arr, np.nan)
-    return arr
 
 
 def fig_tgas(model, overlay, xvar, xscale, yscale, theme='light',
@@ -4794,12 +1146,6 @@ def fig_custom(model, overlay, xvar, xscale, yscale, sel_species, theme='light',
                         theme=theme, x_min=x_min)
 
 
-_RATE_YLABEL = '\u0393, \u039B (erg cm<sup>-3</sup> s<sup>-1</sup>)'
-
-_RATE_YLABEL_heating = '\u0393 (erg cm<sup>-3</sup> s<sup>-1</sup>)'
-_RATE_YLABEL_cooling = '\u039B (erg cm<sup>-3</sup> s<sup>-1</sup>)'
-
-
 def fig_thermal(model, overlay, xvar, xscale, yscale, theme='light',
                 x_min=None):
     """Total heating vs total cooling, with the cosmic-ray heating highlighted."""
@@ -4808,20 +1154,17 @@ def fig_thermal(model, overlay, xvar, xscale, yscale, theme='light',
     fig = go.Figure()
     _line(fig, xv, _rate_total(model['heat'], yscale), '#d62728', '\u0393 total (heating)')
     _line(fig, xv, _rate_total(model['cool'], yscale), '#1f77b4', '\u039B total (cooling)')
-    _line(fig, xv, _rate_column(model['heat'], _cr_heat_idx, yscale),
+    _line(fig, xv, _rate_column(model['heat'], state._cr_heat_idx, yscale),
           '#ff7f0e', '\u0393 cosmic rays', dash='dash')
     if overlay:
         _line(fig, xvo, _rate_total(overlay['heat'], yscale), '#d62728', '\u0393 total (heating)', overlay=True)
         _line(fig, xvo, _rate_total(overlay['cool'], yscale), '#1f77b4', '\u039B total (cooling)', overlay=True)
-        _line(fig, xvo, _rate_column(overlay['heat'], _cr_heat_idx, yscale),
+        _line(fig, xvo, _rate_column(overlay['heat'], state._cr_heat_idx, yscale),
               '#ff7f0e', '\u0393 cosmic rays', overlay=True)
     _apply_layout(fig, 'Heating / Cooling balance  (CR highlighted)',
                   xl, xt, xr, _RATE_YLABEL, yscale, theme=theme,
                   uirevision_extra=f'{xvar}|{_parse_x_min(x_min)}')
     return fig
-
-
-_DASH_CYCLE = ['solid', 'dot', 'dash', 'dashdot']
 
 
 def _fig_rate_breakdown(model, overlay, xvar, xscale, yscale,
@@ -4855,8 +1198,8 @@ def fig_heat_breakdown(model, overlay, xvar, xscale, yscale, theme='light',
                        x_min=None):
     """All heating-rate components; cosmic-ray heating drawn thicker."""
     return _fig_rate_breakdown(model, overlay, xvar, xscale, yscale,
-                               'heat', _heat_components,
-                               'Heating-rate components (all)', _cr_heat_idx,
+                               'heat', state._heat_components,
+                               'Heating-rate components (all)', state._cr_heat_idx,
                                theme=theme, x_min=x_min)
 
 
@@ -4864,12 +1207,11 @@ def fig_cool_breakdown(model, overlay, xvar, xscale, yscale, theme='light',
                        x_min=None):
     """All cooling-rate components."""
     return _fig_rate_breakdown(model, overlay, xvar, xscale, yscale,
-                               'cool', _cool_components,
+                               'cool', state._cool_components,
                                'Cooling-rate components (all)', theme=theme,
                                x_min=x_min)
 
 
-_REACT_YLABEL = 'rate (cm<sup>-3</sup> s<sup>-1</sup>)'
 _REACT_TABLE_STYLE = {
     'width': '100%', 'borderCollapse': 'collapse', 'fontSize': '12px',
     'marginTop': '8px',
@@ -4878,42 +1220,6 @@ _REACT_TABLE_CELL = {
     'padding': '4px 8px', 'borderBottom': '1px solid var(--border)',
     'verticalAlign': 'top',
 }
-
-
-def _reaction_y_range(ys_list, yscale, decade_pad=1.0):
-    """Y-axis range from the currently displayed (top-N) reaction rates.
-
-    Uses the raw min/max of those series (no filtering of small values), then
-    pads by ``decade_pad`` orders of magnitude on both ends.  For log axes the
-    returned range is in log10 units (Plotly convention).
-    """
-    chunks = []
-    for y in ys_list:
-        if y is None:
-            continue
-        vals = np.asarray(y, dtype=float)
-        vals = vals[np.isfinite(vals)]
-        if yscale == 'log':
-            vals = vals[vals > 0]
-        if vals.size:
-            chunks.append(vals)
-    if not chunks:
-        return None
-    allv = np.concatenate(chunks)
-    lo, hi = float(np.min(allv)), float(np.max(allv))
-    if not np.isfinite(lo) or not np.isfinite(hi):
-        return None
-    if yscale == 'log':
-        if lo <= 0 or hi <= 0:
-            return None
-        return [float(np.log10(lo)) - decade_pad,
-                float(np.log10(hi)) + decade_pad]
-    # Linear: one decade of headroom around the data span.
-    if hi <= 0 and lo <= 0:
-        return [hi * 10.0 ** decade_pad, lo / 10.0 ** decade_pad]
-    if lo <= 0:
-        return [lo - abs(hi) * (10.0 ** decade_pad - 1), hi * 10.0 ** decade_pad]
-    return [lo / 10.0 ** decade_pad, hi * 10.0 ** decade_pad]
 
 
 def _reaction_contribution_table(order, labels, stats, mode, ranking_metric):
@@ -5156,7 +1462,7 @@ def make_reaction_plots(values, species, xscale, yscale, top_n,
     include_ice = bool(chain_include_ice)
     partner_pt = partner_label_size
     species_pt = species_label_size
-    if not _chem or not species:
+    if not state._chem or not species:
         p = placeholder_fig('Load a chemistry grid and pick a species', theme=theme)
         return (p, empty, p, empty, net_placeholder, net_status)
     chem_path = chem_file(values)
@@ -5206,7 +1512,7 @@ def make_reaction_plots(values, species, xscale, yscale, top_n,
             return [(data['labels'][j], st[j].get('fraction_pct')) for j in order]
     sp_html = format_species_html(species)
     fig_net, net_meta = chem_network.build_network_panels(
-        _chem.get('labels') or {}, species,
+        state._chem.get('labels') or {}, species,
         upstream_depth=up, downstream_depth=down,
         include_isotopes=include_isotopes,
         include_ice=include_ice,
@@ -5228,588 +1534,6 @@ def make_reaction_plots(values, species, xscale, yscale, top_n,
 
 
 # --- 2-D parameter-slice contour grids ----------------------------------------
-
-def _middle_token(key):
-    toks = _grid['axis_tokens'][key]
-    return toks[len(toks) // 2]
-
-
-def _token_list_from_sliders(slider_values):
-    """Full parameter token list from profile sliders, else grid midpoints."""
-    if slider_values is not None:
-        toks = _tokens_from_values(list(slider_values))
-        if toks is not None:
-            return list(toks)
-    return [_middle_token(p['key']) for p in PARAM_DEFS]
-
-
-def _probe_axis_tokens(key):
-    toks = list((_grid.get('axis_tokens') or {}).get(key) or [])
-    if toks:
-        return toks
-    return [_middle_token(key)] if _grid else []
-
-
-def _sort_probe_axis(phys, logscale):
-    phys = np.asarray(phys, dtype=float)
-    if logscale:
-        order = np.argsort(np.log10(np.maximum(phys, np.finfo(float).tiny)))
-    else:
-        order = np.argsort(phys)
-    return phys[order], order
-
-
-def _probe_full_tokens(base_tokens, *, density=None, fuv=None, crir=None):
-    tokens = list(base_tokens)
-    if density is not None:
-        tokens[_PARAM_IDX['density']] = density
-    if fuv is not None:
-        tokens[_PARAM_IDX['fuv']] = fuv
-    if crir is not None:
-        tokens[_PARAM_IDX['crir']] = crir
-    return tuple(tokens)
-
-
-def _build_probe_index(slider_values):
-    """Native (nz, ny, nx) index over density × FUV × CRIR at fixed other axes."""
-    if not _grid:
-        raise RuntimeError('Load a grid on the Load tab first.')
-    crir_toks = _probe_axis_tokens('crir')
-    if len(crir_toks) < 2:
-        raise ValueError(
-            'Probe ranking needs a varying CRIR axis (ζ must take more than '
-            'one value in the loaded grid).'
-        )
-    dens_toks = _probe_axis_tokens('density')
-    fuv_toks = _probe_axis_tokens('fuv')
-    base = _token_list_from_sliders(slider_values)
-
-    nx, ny, nz = len(dens_toks), len(fuv_toks), len(crir_toks)
-    tok_to_ijk = {}
-    for iz, zt in enumerate(crir_toks):
-        for iy, yt in enumerate(fuv_toks):
-            for ix, xt in enumerate(dens_toks):
-                tokens = _probe_full_tokens(base, density=xt, fuv=yt, crir=zt)
-                tok_to_ijk[tokens] = (iz, iy, ix)
-
-    x_phys = np.array([_physical_param_value('density', t) for t in dens_toks], dtype=float)
-    y_phys = np.array([_physical_param_value('fuv', t) for t in fuv_toks], dtype=float)
-    z_phys = np.array([_physical_param_value('crir', t) for t in crir_toks], dtype=float)
-    x_phys, x_ord = _sort_probe_axis(x_phys, True)
-    y_phys, y_ord = _sort_probe_axis(y_phys, True)
-    z_phys, z_ord = _sort_probe_axis(z_phys, True)
-    return tok_to_ijk, (nz, ny, nx), (x_phys, y_phys, z_phys), (x_ord, y_ord, z_ord)
-
-
-def _probe_pack_cubes(cubes, shape_xyz, phys, orders):
-    """Sort cubes onto increasing physical axes and attach meshgrids."""
-    nz, ny, nx = shape_xyz
-    x_phys, y_phys, z_phys = phys
-    x_ord, y_ord, z_ord = orders
-    z_mesh, y_mesh, x_mesh = np.meshgrid(z_phys, y_phys, x_phys, indexing='ij')
-    out = {}
-    for name, cube in cubes.items():
-        grid = np.asarray(cube, dtype=float)
-        if grid.shape == (nz, ny, nx):
-            grid = grid[np.ix_(z_ord, y_ord, x_ord)]
-        out[name] = {
-            'grid': grid,
-            gn.PARAM_MESH_KEYS['density']: x_mesh,
-            gn.PARAM_MESH_KEYS['fuv']: y_mesh,
-            gn.PARAM_MESH_KEYS['crir']: z_mesh,
-        }
-    return out
-
-
-def _probe_report(frac, message, *, error=None, state=None):
-    state = _probe_progress if state is None else state
-    with _probe_job_lock:
-        state['frac'] = float(min(1.0, max(0.0, frac)))
-        state['message'] = str(message or '')
-        if error is not None:
-            state['error'] = str(error)
-
-
-def _probe_snapshot(state=None):
-    state = _probe_progress if state is None else state
-    with _probe_job_lock:
-        return dict(state)
-
-
-def _copy_probe_grids(grids):
-    """Deep-copy species cubes so interpolation does not overwrite the native grid."""
-    out = {}
-    for name, gdata in grids.items():
-        if not isinstance(gdata, dict) or 'grid' not in gdata:
-            continue
-        out[name] = {
-            k: (np.array(v, copy=True) if isinstance(v, np.ndarray) else v)
-            for k, v in gdata.items()
-        }
-    return out
-
-
-def _build_probe_grids_3d(
-    quantity, tracers, slider_values, idef, progress=None, interp_target_shape=None,
-    return_native=False, overlay=False,
-):
-    """Native (optionally KoSens-resampled) 3-D cubes for probe ranking.
-
-    ``overlay=True`` reads the same models from the overlay (attenuated) grid.
-    """
-    def _p(frac, msg):
-        if callable(progress):
-            progress(frac, msg)
-
-    def _hdf5_path(tokens):
-        return _overlay_path_for_tokens(tokens) if overlay else _grid['files'].get(tokens)
-
-    if overlay and quantity != 'intensity' and not _overlay:
-        raise RuntimeError('Load the attenuated grid as the overlay grid on the Load tab.')
-
-    tok_to_ijk, shape, phys, orders = _build_probe_index(slider_values)
-    nz, ny, nx = shape
-    tracers = [t for t in tracers if t and '/' not in t]
-    if not tracers:
-        raise ValueError('Select at least one tracer (not a ratio).')
-
-    cubes = {sp: np.full((nz, ny, nx), np.nan, dtype=float) for sp in tracers}
-    n_models = max(1, len(tok_to_ijk))
-    step = max(1, n_models // 40)
-
-    if quantity == 'intensity':
-        if not _simline:
-            raise RuntimeError('Load line intensities to rank line intensities.')
-        if overlay and not _simline_overlay:
-            raise RuntimeError('Load the attenuated line-intensity directory as the line-intensity overlay '
-                               'on the Load tab.')
-        lookup = gf._line_lookup(_simline, idef or SIMLINE_DEFAULT_IDEF)
-        missing = [n for n in tracers if n not in lookup]
-        if missing:
-            raise ValueError(
-                f'No line transition for: {missing}. '
-                'Pick spectroscopic line keys such as CO(1-0).'
-            )
-        n_work = max(1, len(tracers) * n_models)
-        done = 0
-        for name in tracers:
-            species, tidx = lookup[name]
-            for tokens, (iz, iy, ix) in tok_to_ijk.items():
-                cubes[name][iz, iy, ix] = get_smli_intensity(
-                    tokens, species, idef, tidx, overlay=overlay)
-                done += 1
-                if done % step == 0 or done == n_work:
-                    _p(0.06 + 0.70 * done / n_work,
-                       f'Reading intensities ({done}/{n_work})…')
-    elif quantity == 'column_density':
-        if not _grid_has_hdf5():
-            raise RuntimeError('Load an HDF5 model grid to rank column densities.')
-        for k, (tokens, (iz, iy, ix)) in enumerate(tok_to_ijk.items(), 1):
-            path = _hdf5_path(tokens)
-            if path:
-                try:
-                    with h5py.File(path, 'r') as hf:
-                        for sp in tracers:
-                            cubes[sp][iz, iy, ix] = _total_column_density_from_hf(hf, sp)
-                except OSError:
-                    pass
-            if k % step == 0 or k == n_models:
-                _p(0.06 + 0.70 * k / n_models,
-                   f'Reading column densities ({k}/{n_models})…')
-    elif quantity in ('atten_mass_frac', 'clump_column_N_H'):
-        for k, (tokens, (iz, iy, ix)) in enumerate(tok_to_ijk.items(), 1):
-            path = _hdf5_path(tokens)
-            if path:
-                value = get_grid_scalar(path, quantity)
-                for sp in tracers:
-                    cubes[sp][iz, iy, ix] = value
-            if k % step == 0 or k == n_models:
-                _p(0.06 + 0.70 * k / n_models, f'Reading {quantity} ({k}/{n_models})…')
-    else:
-        if not _grid_has_hdf5():
-            raise RuntimeError(
-                'Load an HDF5 model grid to rank clump-integrated abundances.')
-        preload_models(_hdf5_path(t) for t in tok_to_ijk)
-        for k, (tokens, (iz, iy, ix)) in enumerate(tok_to_ijk.items(), 1):
-            path = _hdf5_path(tokens)
-            if path:
-                model = get_model(path)
-                xs = _integrated_x_for_species(model, tracers)
-                for sp in tracers:
-                    cubes[sp][iz, iy, ix] = xs.get(sp, np.nan)
-            if k % step == 0 or k == n_models:
-                _p(0.06 + 0.70 * k / n_models,
-                   f'Reading models ({k}/{n_models})…')
-
-    _p(0.78, 'Packing 3-D cubes…')
-    grids = _probe_pack_cubes(cubes, shape, phys, orders)
-    grids_native = _copy_probe_grids(grids)
-
-    # Optional: KoSens-style resampling so probe results match KoSens notebook
-    # heatmaps when users pick the same interpolation size.
-    if interp_target_shape is not None:
-        if (not isinstance(interp_target_shape, (tuple, list))
-                or len(interp_target_shape) != 3):
-            raise ValueError(
-                f'interp_target_shape must be (z,y,x), got {interp_target_shape!r}',
-            )
-        tz, ty, tx = (
-            int(interp_target_shape[0]),
-            int(interp_target_shape[1]),
-            int(interp_target_shape[2]),
-        )
-        if tz < 2 or ty < 2 or tx < 2:
-            raise ValueError(
-                f'interp_target_shape values must be >= 2, got {interp_target_shape!r}',
-            )
-
-        if (tz, ty, tx) != (nz, ny, nx):
-            x_phys, y_phys, z_phys = phys
-            _p(0.82, 'Resampling 3-D cubes…')
-            tracers_len = max(1, len(tracers))
-            for i_sp, sp in enumerate(tracers, 1):
-                if callable(progress):
-                    _p(0.82 + 0.16 * i_sp / tracers_len,
-                       f'Resampling {sp} ({i_sp}/{tracers_len})…')
-
-                native = np.asarray(grids[sp]['grid'], dtype=float)
-                grid_out, final_x, final_y, final_z = gi.resample_grid_3d_kosens(
-                    native,
-                    x_phys=x_phys,
-                    y_phys=y_phys,
-                    z_phys=z_phys,
-                    target_shape=(tz, ty, tx),
-                    interpolation_method='linear',
-                    smoothing_order=2,
-                    clip_to_bounds=False,
-                    log_values=quantity not in _LINEAR_INTERP_QUANTITIES,
-                )
-
-                z_mesh, y_mesh, x_mesh = np.meshgrid(
-                    final_z, final_y, final_x, indexing='ij',
-                )
-                grids[sp]['grid'] = grid_out
-                grids[sp][gn.PARAM_MESH_KEYS['density']] = x_mesh
-                grids[sp][gn.PARAM_MESH_KEYS['fuv']] = y_mesh
-                grids[sp][gn.PARAM_MESH_KEYS['crir']] = z_mesh
-
-    if return_native:
-        return grids, grids_native
-    return grids
-
-
-def _probe_ratio_pairs(quantity, tracers):
-    names = [t for t in tracers if t and '/' not in str(t)]
-    if len(names) < 2:
-        return []
-    if quantity == 'intensity':
-        return mfe.transition_ratio_pairs(names)
-    return mfe.abundance_ratio_pairs(names)
-
-
-def run_probe_ranking_job(
-    quantity, tracers, include_ratios, slider_values, idef,
-    plateau_factor, min_abundance, min_points, min_span, var_cap,
-    good_score, regime_edges_text, progress=None, interp_target_shape=None,
-):
-    """Build 3-D cubes (optionally KoSens-resampled) and compute probe ranking."""
-    global _probe_results
-    quantity = quantity or 'rel_abund'
-    tracers = _as_str_list(tracers)
-    idef = idef or SIMLINE_DEFAULT_IDEF
-    if callable(progress):
-        progress(0.02, 'Indexing the n × G₀ × ζ cube…')
-    grids, grids_native = _build_probe_grids_3d(
-        quantity,
-        tracers,
-        slider_values,
-        idef,
-        progress=progress,
-        interp_target_shape=interp_target_shape,
-        return_native=True,
-    )
-    if include_ratios:
-        if callable(progress):
-            progress(0.79, 'Adding ratio grids…')
-        pairs = _probe_ratio_pairs(quantity, tracers)
-        pr.add_ratio_grids(grids, pairs)
-        pr.add_ratio_grids(grids_native, pairs)
-
-    try:
-        plateau_slope = float(np.log10(float(plateau_factor)))
-    except (TypeError, ValueError):
-        plateau_slope = pr.DEFAULT_PLATEAU_SLOPE
-    try:
-        r_cap = float(np.log10(float(var_cap))) if var_cap not in (None, '') else pr.DEFAULT_VARIATION_R_CAP
-    except (TypeError, ValueError):
-        r_cap = pr.DEFAULT_VARIATION_R_CAP
-    try:
-        min_ab = float(min_abundance)
-    except (TypeError, ValueError):
-        min_ab = pr.DEFAULT_MIN_ABUNDANCE
-    try:
-        n_pts = int(min_points)
-    except (TypeError, ValueError):
-        n_pts = pr.DEFAULT_MIN_POINTS
-    try:
-        min_log_span = float(min_span)
-    except (TypeError, ValueError):
-        min_log_span = pr.DEFAULT_MIN_LOG_CRIR_SPAN
-    try:
-        good = float(good_score)
-    except (TypeError, ValueError):
-        good = pr.DEFAULT_GOOD_SCORE_THRESHOLD
-
-    def _score_progress(frac, msg):
-        if callable(progress):
-            progress(0.80 + 0.18 * float(frac or 0.0), msg)
-
-    ranking = pr.compute_probe_ranking(
-        grids,
-        species_list=None,
-        include_ratios=bool(include_ratios),
-        crir_regimes=pr.parse_regime_edges(regime_edges_text),
-        min_abundance=min_ab,
-        min_points=max(2, n_pts),
-        min_log_crir_span=min_log_span,
-        plateau_slope=plateau_slope,
-        variation_r_cap=r_cap,
-        good_score_threshold=good,
-        progress=_score_progress,
-    )
-    ranking['quantity'] = quantity
-    ranking['idef'] = idef
-    _probe_results = {
-        'ranking': ranking,
-        'grids': grids,
-        'grids_native': grids_native,
-    }
-    if callable(progress):
-        progress(1.0, 'Done')
-    return ranking
-
-
-def _run_probe_ranking_worker(kwargs):
-    try:
-        _probe_report(0.01, 'Starting…')
-        run_probe_ranking_job(progress=_probe_report, **kwargs)
-        with _probe_job_lock:
-            _probe_progress['running'] = False
-            _probe_progress['error'] = None
-            _probe_progress['frac'] = 1.0
-            _probe_progress['message'] = 'Done'
-            _probe_progress['token'] += 1
-    except Exception as exc:
-        _probe_report(_probe_snapshot().get('frac', 0.0), f'Failed: {exc}', error=exc)
-        with _probe_job_lock:
-            _probe_progress['running'] = False
-            _probe_progress['token'] += 1
-
-
-def _atten_report(frac, message, *, error=None):
-    _probe_report(frac, message, error=error, state=_atten_progress)
-
-
-def run_atten_impact_job(quantity, tracers, include_ratios, slider_values, idef, mode,
-                         density, interp_n, scan_direction, match_rtol, obs_limit,
-                         progress=None):
-    """Reference + attenuated cubes and the per-cell shift table (the slow part).
-
-    Thresholds are *not* applied here: they act on the cached pixel table in
-    ``render_atten_impact``, so changing a gate never re-runs the shift search.
-    """
-    global _atten_results
-    quantity = quantity or 'rel_abund'
-    tracers = _as_str_list(tracers)
-    idef = idef or SIMLINE_DEFAULT_IDEF
-    p = progress if callable(progress) else (lambda f, m: None)
-    n_dens = len(_probe_axis_tokens('density'))
-    # KoSens resampling, (ζ, χ, n_H): the 3-D workflow resamples all three axes to one
-    # cube (target_shape = (n, n, n)); a single slice keeps the native densities.
-    n_res = max(int(interp_n), 2) if interp_n else None
-    shape = ((n_res, n_res, n_res if mode == '3d' else n_dens)
-             if n_res and n_dens >= 2 else None)
-    # KoSens native_slopes: D reads the slopes of the models themselves, Δ the resampled cube.
-    want_native = mode == '3d' and shape is not None
-
-    def _cubes(qty, names, **kw):
-        """(resampled, native) grids; native is None unless it is a separate grid."""
-        out = _build_probe_grids_3d(qty, names, slider_values, idef, interp_target_shape=shape,
-                                    return_native=want_native, **kw)
-        return out if want_native else (out, None)
-
-    cubes = []
-    for k, (overlay, name) in enumerate(((False, 'reference'), (True, 'attenuated'))):
-        lo = 0.02 + 0.24 * k
-        cubes.append(_cubes(
-            quantity, tracers, overlay=overlay,
-            progress=lambda f, m, lo=lo, name=name: p(lo + 0.24 * f, f'{name} grid: {m}')))
-    (ref, ref_native), (att, att_native) = cubes
-    if include_ratios:
-        pairs = _probe_ratio_pairs(quantity, tracers)
-        for grids in (ref, att, ref_native, att_native):
-            if grids is not None:
-                pr.add_ratio_grids(grids, pairs)
-    missing = [s for s in ref if not np.isfinite(np.asarray(att[s]['grid'], float)).any()]
-    if len(missing) == len(ref):
-        raise RuntimeError('No attenuated model matched the reference grid — check that the '
-                           'overlay directory is the attenuated twin of the main grid.')
-    densities = ac.cube_densities(next(iter(ref.values())))
-    # CR-attenuated mass fraction of the attenuated models (needs their HDF5 grid).
-    f_att = nh_cube = f_att_native = nh_native = None
-    if _overlay:
-        f_att, f_att_native = (None if g is None else g['f_att'] for g in _cubes(
-            'atten_mass_frac', ['f_att'], overlay=True,
-            progress=lambda f, m: p(0.48 + 0.01 * f, m)))
-        # Clump column N_H per cell (KoSens ``log_N_H``): shown with the box medians.
-        try:
-            nh_cube, nh_native = (None if g is None else g['N_H'] for g in _cubes(
-                'clump_column_N_H', ['N_H'], overlay=True,
-                progress=lambda f, m: p(0.49 + 0.01 * f, m)))
-        except Exception:
-            nh_cube = nh_native = None
-    idx = None
-    if mode == 'single':
-        target = _parse_optional_float(density) or float(np.median(densities))
-        idx = [int(np.argmin(np.abs(np.log10(densities) - np.log10(target))))]
-    pixels = ac.collect_pixels(
-        ref, att, density_indices=idx, match_rtol=match_rtol, scan_direction=scan_direction,
-        obs_limit=obs_limit if quantity == 'intensity' else None, f_att_cube=f_att,
-        nh_cube=nh_cube, progress=lambda f, m: p(0.5 + (0.39 if want_native else 0.49) * f, m))
-    if pixels is None or not len(pixels):
-        raise RuntimeError('The shift search produced no cells.')
-    native = None
-    if want_native:
-        native = {'ref_cubes': ref_native, 'pixels': ac.collect_pixels(
-            ref_native, att_native, match_rtol=match_rtol, scan_direction=scan_direction,
-            obs_limit=obs_limit if quantity == 'intensity' else None, f_att_cube=f_att_native,
-            nh_cube=nh_native, progress=lambda f, m: p(0.89 + 0.1 * f, f'Native grid: {m}'))}
-    _atten_results = {
-        'pixels': pixels, 'quantity': quantity, 'idef': idef, 'mode': mode,
-        'ref_cubes': ref, 'native': native,
-        'densities': densities, 'missing_overlay': missing, 'workflow': None,
-        'scan_direction': scan_direction, 'interp': shape,
-    }
-    p(1.0, 'Done')
-
-
-def _run_atten_impact_worker(kwargs):
-    try:
-        _atten_report(0.01, 'Starting…')
-        run_atten_impact_job(progress=_atten_report, **kwargs)
-        with _probe_job_lock:
-            _atten_progress.update(running=False, error=None, frac=1.0, message='Done')
-            _atten_progress['token'] += 1
-    except Exception as exc:
-        _atten_report(_probe_snapshot(_atten_progress).get('frac', 0.0), f'Failed: {exc}',
-                      error=exc)
-        with _probe_job_lock:
-            _atten_progress['running'] = False
-            _atten_progress['token'] += 1
-
-
-def _model_point_tokens(slider_values=None, int_slice_indices=None):
-    """Resolve the full model token tuple for the current UI selection."""
-    if not _grid:
-        return None
-    if int_slice_indices and _grid.get('simline_only'):
-        tokens = _token_list_from_sliders(slider_values)
-        for plane, idx in zip(active_slice_planes(), int_slice_indices):
-            if not plane.get('active') or not plane.get('slice'):
-                continue
-            sk = plane['slice']
-            try:
-                tokens[_PARAM_IDX[sk]] = _grid['axis_tokens'][sk][int(idx)]
-            except (IndexError, TypeError, ValueError):
-                pass
-        return tuple(tokens)
-    if slider_values is not None:
-        toks = _tokens_from_values(list(slider_values))
-        if toks is not None:
-            return toks
-    return tuple(_token_list_from_sliders(slider_values))
-
-
-def _param_def(key):
-    return PARAM_DEFS[_PARAM_IDX[key]]
-
-
-def _plane_plot_axes(plane):
-    """Return (x_key, y_key, slice_key); prefer ζ on the x-axis when it is plotted."""
-    if not plane.get('active'):
-        return plane.get('x'), plane.get('y'), plane.get('slice')
-    xk, yk, sk = plane['x'], plane['y'], plane['slice']
-    if yk == 'crir' and xk != 'crir':
-        xk, yk = yk, xk
-    return xk, yk, sk
-
-
-def _axis_label(pdef):
-    if pdef['key'] == 'density':
-        return 'n<sub>H</sub> (cm<sup>-3</sup>)'
-    if pdef['key'] == 'fuv':
-        return '\u03C7 (Draine)'
-    if pdef['key'] == 'crir':
-        return '\u03B6 (s<sup>-1</sup>)'
-    if pdef['key'] == 'mass':
-        return 'M (M<sub>\u2299</sub>)'
-    return pdef['name']
-
-
-def _quantity_label(quantity):
-    if quantity == 'tgas':
-        return 'T<sub>gas</sub> (K)'
-    if quantity == 'tgas_col':
-        return '⟨T<sub>gas</sub>⟩<sub>N</sub> (K)'
-    if quantity == 'atten_mass_frac':
-        return 'f<sub>att</sub> = M<sub>att</sub>/M<sub>clump</sub>'
-    if quantity == 'clump_column_N_H':
-        return 'N<sub>H</sub> (cm<sup>-2</sup>)'
-    if quantity == 'tdust':
-        return 'T<sub>dust</sub> (K)'
-    if quantity == 'nh':
-        return 'n<sub>H</sub> (cm<sup>-3</sup>)'
-    if quantity == 'xe':
-        return 'x<sub>e</sub> = n(e<sup>-</sup>)/n<sub>H</sub>'
-    if quantity.startswith('species:'):
-        sp = quantity.split(':', 1)[1]
-        return f'X<sub>{format_species_html(sp)}</sub>'
-    if quantity.startswith('cdens:'):
-        sp = quantity.split(':', 1)[1]
-        return f'N({format_species_html(sp)}) (cm<sup>-2</sup>)'
-    if quantity.startswith('colavg:'):
-        sp = quantity.split(':', 1)[1]
-        return f'⟨x({format_species_html(sp)})⟩ = N/N<sub>H</sub>'
-    if quantity.startswith('X(') and ')/X(' in quantity:
-        try:
-            left, right = quantity.split(')/X(', 1)
-            num = left[2:]
-            den = right.rstrip(')')
-            return (f'X<sub>{format_species_html(num)}</sub>/'
-                    f'X<sub>{format_species_html(den)}</sub>')
-        except ValueError:
-            return quantity
-    return quantity
-
-
-def _as_str_list(value):
-    """Normalize a dropdown value to a list of non-empty strings."""
-    if value is None or value == '':
-        return []
-    if isinstance(value, (list, tuple)):
-        return [str(v) for v in value if v is not None and v != '']
-    return [str(value)]
-
-
-def _probe_float_list(value):
-    """Dropdown values as floats; empty / unset → None (use ranking defaults)."""
-    out = []
-    for v in _as_str_list(value):
-        try:
-            out.append(float(v))
-        except (TypeError, ValueError):
-            continue
-    return out or None
 
 
 def _probe_note_children(messages):
@@ -5859,28 +1583,6 @@ def _probe_graph_style(fig, fallback=420):
     return {'height': f'{h}px'}
 
 
-def _probe_heatmap_default_species(ranking, n=None, *, regime=None):
-    """KoSens3D default: tracers in Q1 (green) of the median-score ranking."""
-    green = pr.species_in_quartile(ranking, 'green', regime=regime)
-    if n is not None:
-        green = green[:n]
-    if green:
-        return green
-    species = ranking.get('species_list') or []
-    summary = ranking.get('summary') or []
-    ranked = []
-    seen = set()
-    for row in sorted(summary, key=lambda r: -(r.get('Median_Probe_Score') or -1)):
-        sp = row.get('Species')
-        if sp in seen or sp not in species:
-            continue
-        seen.add(sp)
-        ranked.append(sp)
-        if n is not None and len(ranked) >= n:
-            break
-    return ranked or list(species[: (n or 6)])
-
-
 def _probe_ranked_status(ranking):
     n_tr = len(ranking.get('species_list') or [])
     n_env = len(ranking.get('n_levels') or []) * len(ranking.get('fuv_levels') or [])
@@ -5895,87 +1597,6 @@ def _probe_ranked_status(ranking):
             f'regime{"s" if n_reg != 1 else ""}  ·  {qty}',
             className='kosma-muted', style={'marginLeft': '10px'}),
     ])
-
-
-def _first_str(value):
-    items = _as_str_list(value)
-    return items[0] if items else None
-
-
-def get_grid_scalar(filepath, quantity):
-    """Scalar for contour grids (species: integrated X; diagnostics: see labels)."""
-    cache_key = (filepath, quantity)
-    if cache_key in _scalar_cache:
-        return _scalar_cache[cache_key]
-    try:
-        if str(quantity).startswith('cdens:'):
-            val = total_column_density(filepath, quantity.split(':', 1)[1])
-        elif quantity == 'clump_column_N_H':
-            val = clump_column_nh(filepath)
-        elif str(quantity).startswith('colavg:'):
-            # ⟨x⟩ = N(X) / N_H, both KoSens ``cd_*`` integrated columns of the same model
-            n_h = clump_column_nh(filepath)
-            val = (total_column_density(filepath, quantity.split(':', 1)[1]) / n_h
-                   if np.isfinite(n_h) and n_h > 0 else np.nan)
-        else:
-            model = get_model(filepath)
-            if quantity == 'tgas':
-                val = float(np.asarray(model['tgas'], float)[0])
-            elif quantity == 'tgas_col':
-                val = column_averaged_tgas(model)
-            elif quantity == 'atten_mass_frac':
-                val = atten_mass_fraction(model)
-            elif quantity == 'tdust':
-                val = float(np.asarray(model['tdust'], float)[0])
-            elif quantity == 'nh':
-                val = float(np.asarray(model['nH'], float)[0])
-            elif quantity == 'xe':
-                val = electron_fraction_edge(model)
-            elif quantity.startswith('species:'):
-                sp = quantity.split(':', 1)[1]
-                val = integrated_rel_abundance(model, sp)
-            else:
-                val = np.nan
-    except (IndexError, TypeError, ValueError):
-        val = np.nan
-    _scalar_cache[cache_key] = val
-    return val
-
-
-def _axis_plot_coords(values, pdef):
-    """Map physical axis values to plot coordinates (log params -> log10)."""
-    arr = np.asarray(values, dtype=float)
-    if pdef['logscale']:
-        return np.where(arr > 0, np.log10(arr), np.nan)
-    return arr
-
-
-def _axis_label_contour(pdef):
-    """Axis label matching KoSens grid plots (log10 on a linear axis)."""
-    if pdef['key'] == 'density':
-        return 'log<sub>10</sub> n<sub>H</sub> (cm<sup>-3</sup>)'
-    if pdef['key'] == 'fuv':
-        return 'log<sub>10</sub> \u03C7 (Draine)'
-    if pdef['key'] == 'crir':
-        return 'log<sub>10</sub> \u03B6 (s<sup>-1</sup>)'
-    if pdef['key'] == 'mass':
-        return 'log<sub>10</sub> M (M<sub>\u2299</sub>)'
-    return pdef['name']
-
-
-def _plot_coord_span(coords):
-    """Span of axis values used for square-ish contour aspect ratio."""
-    arr = np.asarray(coords, dtype=float)
-    fin = arr[np.isfinite(arr)]
-    if fin.size < 2:
-        return 1.0
-    span = float(np.max(fin) - np.min(fin))
-    return span if span > 0 else 1.0
-
-
-def _contour_data_aspect(x_plot, y_plot):
-    """y/x span ratio in plot coordinates (log axes when applicable)."""
-    return _plot_coord_span(y_plot) / _plot_coord_span(x_plot)
 
 
 def _contour_colorbar(title, theme='light', zscale='log', compact=True):
@@ -6037,22 +1658,6 @@ def _subplot_colorbar(title, x, theme='light', zscale='log', **extra):
         **tick_kw,
         **extra,
     )
-
-
-def _apply_zscale(Z, zscale):
-    """Map physical Z to plot values; return (Zplot, zmin, zmax)."""
-    Zplot = np.asarray(Z, dtype=float)
-    if zscale == 'log':
-        Zplot = np.where(Zplot > 0, np.log10(Zplot), np.nan)
-    fin = Zplot[np.isfinite(Zplot)]
-    if fin.size == 0:
-        return Zplot, None, None
-    zmin = float(np.nanmin(fin))
-    zmax = float(np.nanmax(fin))
-    if zmin == zmax:
-        pad = 0.5 if zscale == 'log' else (abs(zmin) * 0.05 + 1e-30)
-        zmin, zmax = zmin - pad, zmax + pad
-    return Zplot, zmin, zmax
 
 
 def _compact_slice_layout_kw(title, xlabel, ylabel, theme='light', uirevision='slice',
@@ -6175,91 +1780,6 @@ def _contour_trace_kw(theme='light', show_lines=True):
     )
 
 
-def _parse_int_extra_contour_levels(text):
-    """Parse comma/semicolon/whitespace-separated intensity levels (physical units)."""
-    if text is None:
-        return []
-    raw = str(text).strip()
-    if not raw:
-        return []
-    levels = []
-    for part in re.split(r'[,;\s]+', raw):
-        if not part:
-            continue
-        try:
-            v = float(part)
-        except ValueError:
-            continue
-        if np.isfinite(v):
-            levels.append(v)
-    return levels
-
-
-def _parse_int_extra_contour_colors(text, n_levels):
-    """Parse CSS colors for extra contours; cycle palette when under-specified.
-
-    Empty / blank → one colour per level from ``INT_CONTOUR_COLORS``.
-    One colour → reuse for every level (legacy single-colour behaviour).
-    Several colours → assign in order, cycling if fewer than ``n_levels``.
-    """
-    n = max(int(n_levels), 0)
-    if n == 0:
-        return []
-    raw = (text or '').strip()
-    if not raw:
-        # Legacy single-contour default is black; multi-level uses a palette.
-        if n == 1:
-            return ['black']
-        return [INT_CONTOUR_COLORS[i % len(INT_CONTOUR_COLORS)] for i in range(n)]
-    colors = [c.strip() for c in re.split(r'[,;]+', raw) if c.strip()]
-    if not colors:
-        if n == 1:
-            return ['black']
-        return [INT_CONTOUR_COLORS[i % len(INT_CONTOUR_COLORS)] for i in range(n)]
-    if len(colors) == 1:
-        return [colors[0]] * n
-    return [colors[i % len(colors)] for i in range(n)]
-
-
-def _physical_to_plot_intensity(level, zscale):
-    """Map a physical intensity level to the Z array used in contour plots."""
-    if level is None or not np.isfinite(level):
-        return None
-    if zscale == 'log':
-        if level <= 0:
-            return None
-        return float(np.log10(level))
-    return float(level)
-
-
-def _build_intensity_line_contours(idef, zscale, show_obs_boundary,
-                                   extra_levels_text, extra_color):
-    """Build line-only contour specs for observational and user levels."""
-    lines = []
-    if show_obs_boundary and idef == 'jtemp':
-        lvl = _physical_to_plot_intensity(INT_OBS_BOUNDARY_JTEMP, zscale)
-        if lvl is not None:
-            lines.append(dict(
-                level=lvl,
-                color=INT_OBS_BOUNDARY_COLOR,
-                width=INT_OBS_BOUNDARY_WIDTH,
-                label=f'obs. limit ({INT_OBS_BOUNDARY_JTEMP:g} K km/s)',
-            ))
-    phys_levels = _parse_int_extra_contour_levels(extra_levels_text)
-    colors = _parse_int_extra_contour_colors(extra_color, len(phys_levels))
-    unit = _intensity_unit_label(idef)
-    for phys, color in zip(phys_levels, colors):
-        lvl = _physical_to_plot_intensity(phys, zscale)
-        if lvl is not None:
-            lines.append(dict(
-                level=lvl,
-                color=color,
-                width=INT_EXTRA_CONTOUR_WIDTH,
-                label=f'{phys:g} {unit}',
-            ))
-    return lines
-
-
 def _add_contour_level_lines(fig, x_plot, y_plot, z_plot, line_contours, row=None, col=None):
     """Overlay constant-intensity contour lines on an existing contour figure."""
     for spec in line_contours:
@@ -6280,255 +1800,6 @@ def _add_contour_level_lines(fig, x_plot, y_plot, z_plot, line_contours, row=Non
             fig.add_trace(trace, row=row, col=col)
         else:
             fig.add_trace(trace)
-
-
-def _hex_to_rgba(color, alpha=0.35):
-    """Best-effort CSS colour → rgba() string for translucent contour bands."""
-    raw = (color or '').strip()
-    if not raw:
-        return f'rgba(31,119,180,{alpha})'
-    if raw.startswith('rgba(') or raw.startswith('rgb('):
-        return raw
-    if raw.startswith('#') and len(raw) in (4, 7):
-        h = raw[1:]
-        if len(h) == 3:
-            h = ''.join(c * 2 for c in h)
-        try:
-            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-            return f'rgba({r},{g},{b},{alpha})'
-        except ValueError:
-            pass
-    named = {
-        'black': (0, 0, 0), 'white': (255, 255, 255), 'red': (214, 39, 40),
-        'blue': (31, 119, 180), 'green': (44, 160, 44), 'orange': (255, 127, 14),
-        'purple': (148, 103, 189), 'cyan': (23, 190, 207), 'gray': (127, 127, 127),
-        'grey': (127, 127, 127),
-    }
-    rgb = named.get(raw.lower())
-    if rgb is not None:
-        return f'rgba({rgb[0]},{rgb[1]},{rgb[2]},{alpha})'
-    return f'rgba(31,119,180,{alpha})'
-
-
-def _parse_spaghetti_contour_spec(text, available_keys=None):
-    """Parse named observed intensities for spaghetti / χ² intersection.
-
-    Accepts JSON ``{"CO(1-0)": 1.2, ...}`` or line-oriented text::
-
-        CO(1-0) = 1.2
-        CO(2-1): 3.5 ± 0.7
-        C+(158um): 5.0, 1.0
-
-    Optional second number / ± term is the intensity error; otherwise
-    ``INT_SPAGHETTI_DEFAULT_ERROR_FRAC`` of the level is used.
-
-    Returns
-    -------
-    list of dict
-        ``{name, level, error}`` for each successfully parsed entry.
-    """
-    if text is None:
-        return []
-    raw = str(text).strip()
-    if not raw:
-        return []
-
-    available = set(available_keys or [])
-    entries = []
-
-    def _append(name, level, error=None):
-        name = str(name).strip()
-        if not name:
-            return
-        try:
-            level = float(level)
-        except (TypeError, ValueError):
-            return
-        if not np.isfinite(level):
-            return
-        if error is None:
-            error = abs(level) * INT_SPAGHETTI_DEFAULT_ERROR_FRAC
-        else:
-            try:
-                error = float(error)
-            except (TypeError, ValueError):
-                error = abs(level) * INT_SPAGHETTI_DEFAULT_ERROR_FRAC
-        if not np.isfinite(error) or error <= 0:
-            error = abs(level) * INT_SPAGHETTI_DEFAULT_ERROR_FRAC or 1e-30
-        if available and name not in available:
-            # Soft match: case-insensitive / unique prefix among available keys.
-            lower = name.lower()
-            matches = [k for k in available if k.lower() == lower]
-            if not matches:
-                matches = [k for k in available if k.lower().startswith(lower)]
-            if len(matches) == 1:
-                name = matches[0]
-            else:
-                return
-        entries.append(dict(name=name, level=level, error=error))
-
-    if raw.startswith('{'):
-        try:
-            data = gf.parse_json_dict(raw)
-        except Exception:
-            data = None
-        if isinstance(data, dict):
-            for k, v in data.items():
-                if isinstance(v, (list, tuple)) and len(v) >= 1:
-                    _append(k, v[0], v[1] if len(v) > 1 else None)
-                elif isinstance(v, dict):
-                    _append(k, v.get('level', v.get('value')),
-                            v.get('error', v.get('err')))
-                else:
-                    _append(k, v)
-            return entries
-
-    line_re = re.compile(
-        r'^\s*(.+?)\s*[=:]\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)'
-        r'(?:\s*(?:±|\+/-|\+\/\-|,|;)\s*'
-        r'([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))?\s*$'
-    )
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line or line.startswith('#'):
-            continue
-        m = line_re.match(line)
-        if not m:
-            continue
-        _append(m.group(1), m.group(2), m.group(3))
-    return entries
-
-
-def compute_chi2_surface(x_plot, y_plot, grids, levels, errors):
-    """Compute χ² = Σ ((Z − level)/error)² surface over the grid.
-
-    Returns
-    -------
-    chi2_grid : 2-D array shaped (len(y_plot), len(x_plot))
-        The χ² value at each grid point.
-    """
-    x_arr = np.asarray(x_plot, dtype=float)
-    y_arr = np.asarray(y_plot, dtype=float)
-    chi2_grid = np.zeros((y_arr.size, x_arr.size), dtype=float)
-    
-    for grid, level, err in zip(grids, levels, errors):
-        z = np.asarray(grid, dtype=float)
-        if z.shape == (y_arr.size, x_arr.size) and err > 0:
-            residual = (z - level) / err
-            chi2_grid += np.where(np.isfinite(residual), residual ** 2, 0)
-    
-    return chi2_grid
-
-
-def find_nearest_contour_point(x_plot, y_plot, grids, levels, errors):
-    """Minimise χ² = Σ ((Z − level)/error)² over plot-coordinate space.
-
-    Uses multiple starting points to avoid local minima:
-    - Grid center
-    - Grid corners
-    - Points near the minimum of the chi2 surface
-
-    Parameters
-    ----------
-    x_plot, y_plot : 1-D arrays
-        Plot-axis coordinates (log10 for logscale parameters).
-    grids : sequence of 2-D arrays
-        Intensity grids shaped ``(len(y_plot), len(x_plot))``.
-    levels, errors : sequence of float
-        Observed contour levels and uncertainties.
-
-    Returns
-    -------
-    dict or None
-        ``x``, ``y`` (plot coords), ``chi2``, ``relative_chi2``, ``chi2_surface`` on success.
-    """
-    from scipy.interpolate import RegularGridInterpolator
-    from scipy.optimize import minimize
-
-    if len(grids) < 1:
-        return None
-    x_arr = np.asarray(x_plot, dtype=float)
-    y_arr = np.asarray(y_plot, dtype=float)
-    if x_arr.size < 2 or y_arr.size < 2:
-        return None
-    x_min, x_max = float(np.nanmin(x_arr)), float(np.nanmax(x_arr))
-    y_min, y_max = float(np.nanmin(y_arr)), float(np.nanmax(y_arr))
-    if not np.isfinite([x_min, x_max, y_min, y_max]).all():
-        return None
-
-    # Compute chi2 surface for plotting and finding starting points
-    chi2_surface = compute_chi2_surface(x_plot, y_plot, grids, levels, errors)
-    
-    # Find approximate minimum from grid (for starting point)
-    finite_chi2 = np.where(np.isfinite(chi2_surface), chi2_surface, np.inf)
-    min_idx = np.unravel_index(np.argmin(finite_chi2), finite_chi2.shape)
-    grid_min_x = x_arr[min_idx[1]]
-    grid_min_y = y_arr[min_idx[0]]
-
-    interpolators = []
-    for grid in grids:
-        z = np.asarray(grid, dtype=float)
-        if z.shape != (y_arr.size, x_arr.size):
-            return None
-        interpolators.append(RegularGridInterpolator(
-            (y_arr, x_arr), z, method='linear',
-            bounds_error=False, fill_value=np.nan,
-        ))
-
-    def chi2_func(pt):
-        chi2 = 0.0
-        for interp, level, err in zip(interpolators, levels, errors):
-            val = float(interp([[pt[1], pt[0]]])[0])
-            if np.isfinite(val) and err > 0:
-                chi2 += ((val - level) / err) ** 2
-        return chi2
-
-    # Multiple starting points: center, corners, grid minimum, and intermediate points
-    starting_points = [
-        ((x_min + x_max) / 2.0, (y_min + y_max) / 2.0),  # center
-        (grid_min_x, grid_min_y),                         # grid-based minimum
-        (x_min, y_min), (x_max, y_min),                   # corners
-        (x_min, y_max), (x_max, y_max),
-        ((x_min + x_max) / 2.0, y_min),                   # edge midpoints
-        ((x_min + x_max) / 2.0, y_max),
-        (x_min, (y_min + y_max) / 2.0),
-        (x_max, (y_min + y_max) / 2.0),
-    ]
-    
-    best_result = None
-    best_chi2 = np.inf
-    
-    for x0, y0 in starting_points:
-        try:
-            result = minimize(
-                chi2_func,
-                np.array([x0, y0]),
-                method='L-BFGS-B',
-                bounds=[(x_min, x_max), (y_min, y_max)],
-            )
-            if result.success and result.fun < best_chi2:
-                best_chi2 = result.fun
-                best_result = result
-        except Exception:
-            continue
-    
-    if best_result is None:
-        # Fall back to grid minimum
-        best_x, best_y = grid_min_x, grid_min_y
-        best_chi2 = float(finite_chi2[min_idx])
-    else:
-        best_x = float(best_result.x[0])
-        best_y = float(best_result.x[1])
-        best_chi2 = float(best_result.fun)
-    
-    n = len(levels)
-    return dict(
-        x=best_x,
-        y=best_y,
-        chi2=best_chi2,
-        relative_chi2=best_chi2 / n if n else best_chi2,
-        chi2_surface=chi2_surface,
-    )
 
 
 def _add_spaghetti_contour(fig, x_plot, y_plot, z, level, error, color, name,
@@ -6649,14 +1920,14 @@ def fig_spaghetti_plane(plane, slice_idx, contour_entries, idef,
     """KoSens-style spaghetti plot: multi-line observed contours on one slice."""
     if not plane.get('active'):
         return placeholder_fig(theme=theme), None, None
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         return placeholder_fig('Load grids and line intensities', theme=theme), None, None
     if not contour_entries:
         return placeholder_fig(
             'Provide observed intensities (line = value) above', theme=theme), None, None
 
     sk = plane['slice']
-    slice_tokens = _grid['axis_tokens'][sk]
+    slice_tokens = state._grid['axis_tokens'][sk]
     if not slice_tokens:
         return placeholder_fig('No slice axis', theme=theme), None, None
     try:
@@ -6664,7 +1935,7 @@ def fig_spaghetti_plane(plane, slice_idx, contour_entries, idef,
     except (IndexError, TypeError, ValueError):
         slice_token = slice_tokens[0]
 
-    lookup = gf._line_lookup(_simline, idef or SIMLINE_DEFAULT_IDEF)
+    lookup = gf._line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
     names, grids, levels, errors, colors = [], [], [], [], []
     x_plot = y_plot = None
     xdef = ydef = None
@@ -6811,7 +2082,7 @@ def make_spaghetti_plots(contour_text, idef, slice_indices,
     chi2_info : dict or None
         Info about the best chi2 minimum across all planes.
     """
-    available = gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF) if _simline else []
+    available = gf.list_simline_line_keys(state._simline, idef or SIMLINE_DEFAULT_IDEF) if state._simline else []
     entries = _parse_spaghetti_contour_spec(contour_text, available_keys=available)
     spaghetti_figs = []
     chi2_figs = []
@@ -6883,68 +2154,9 @@ def _subplot_axis_kw(theme='light'):
                 linecolor=t['axis_line'], tickfont=ps.tick_font(t['font']))
 
 
-def _overlay_path_for_tokens(tokens):
-    """HDF5 overlay file for a full or attenuation-matched token tuple."""
-    if not _overlay:
-        return None
-    t = tuple(tokens)
-    return _overlay['files'].get(t) or _overlay['by_non_atten'].get(t[:N_PARAMS - 1])
-
-
-def _parse_optional_float(value):
-    if value is None or value == '':
-        return None
-    try:
-        v = float(value)
-        return v if np.isfinite(v) else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _parse_interp_resolution(value, default):
-    try:
-        n = int(value)
-        return max(n, 2)
-    except (TypeError, ValueError):
-        return default
-
-
-def _parse_interp_method(value):
-    allowed = {o['value'] for o in INTERP_METHOD_OPTIONS}
-    return value if value in allowed else DEFAULT_INTERP_METHOD
-
-
-def _interp_config(ny, nx, x_lim, y_lim, method, clip):
-    return dict(
-        target_shape=(_parse_interp_resolution(ny, DEFAULT_INTERP_NY),
-                      _parse_interp_resolution(nx, DEFAULT_INTERP_NX)),
-        x_lim=_parse_optional_float(x_lim),
-        y_lim=_parse_optional_float(y_lim),
-        interpolation_method=_parse_interp_method(method),
-        clip_to_bounds=bool(clip and 'clip' in clip),
-        log_values=True,
-    )
-
-
-def _parse_error_decimation(value):
-    try:
-        n = int(value)
-        return max(n, 2)
-    except (TypeError, ValueError):
-        return DEFAULT_ERROR_DECIMATION
-
-
 def _parse_error_metric(value):
     allowed = {o['value'] for o in ERROR_METRIC_OPTIONS}
     return value if value in allowed else ERROR_METRIC_OPTIONS[0]['value']
-
-
-def _parse_error_rel_threshold(value):
-    try:
-        v = float(value)
-        return v if np.isfinite(v) and v >= 0 else DEFAULT_ERROR_REL_THRESHOLD
-    except (TypeError, ValueError):
-        return DEFAULT_ERROR_REL_THRESHOLD
 
 
 def _ie_analysis_config(ny, nx, x_lim, y_lim, method, clip,
@@ -6954,96 +2166,6 @@ def _ie_analysis_config(ny, nx, x_lim, y_lim, method, clip,
     cfg['error_metric'] = _parse_error_metric(error_metric)
     cfg['relative_threshold'] = _parse_error_rel_threshold(rel_threshold)
     return cfg
-
-
-# Bounded quantities where 0 is physical (f_att = 0: nothing attenuated): resampled in
-# linear space, since log interpolation floors zeros to the smallest positive value.
-_LINEAR_INTERP_QUANTITIES = frozenset({'atten_mass_frac'})
-
-
-def _interp_for(quantity, interp_config):
-    if quantity in _LINEAR_INTERP_QUANTITIES:
-        return {**interp_config, 'log_values': False}
-    return interp_config
-
-
-def resample_slice_grid(x_phys, y_phys, Z, xdef, ydef,
-                        target_shape=(DEFAULT_INTERP_NY, DEFAULT_INTERP_NX),
-                        x_lim=None, y_lim=None,
-                        method=DEFAULT_INTERP_METHOD,
-                        clip_to_bounds=DEFAULT_INTERP_CLIP,
-                        log_values=True,
-                        interpolation_method=None,
-                        smoothing_order=3):
-    """Resample a native 2-D slice grid (KoSens ``resampled_grid_data`` + log axes)."""
-    imethod = interpolation_method if interpolation_method is not None else method
-    final_x, final_y, Z_new = gi.resample_grid_2d_kosens(
-        x_phys, y_phys, Z,
-        x_logscale=xdef['logscale'],
-        y_logscale=ydef['logscale'],
-        target_shape=target_shape,
-        x_lim=x_lim,
-        y_lim=y_lim,
-        interpolation_method=imethod,
-        smoothing_order=smoothing_order,
-        clip_to_bounds=clip_to_bounds,
-        log_values=log_values,
-    )
-    return final_x, final_y, Z_new, xdef, ydef
-
-
-def _native_abundance_grid(plane, slice_token, quantity):
-    """Native (unresampled) 2-D abundance / diagnostic grid for one slice plane."""
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-
-    nx, ny = len(x_tokens), len(y_tokens)
-    Z = np.full((ny, nx), np.nan)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            tokens = [_middle_token(p['key']) for p in PARAM_DEFS]
-            tokens[_PARAM_IDX[xk]] = xt
-            tokens[_PARAM_IDX[yk]] = yt
-            tokens[_PARAM_IDX[sk]] = slice_token
-            path = _grid['files'].get(tuple(tokens))
-            if path:
-                Z[iy, ix] = get_grid_scalar(path, quantity)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-    x_phys, y_phys, Z = gi.align_grid_axes_ascending(
-        x_phys, y_phys, Z, x_logscale=xdef['logscale'], y_logscale=ydef['logscale'],
-    )
-    return x_phys, y_phys, Z, xdef, ydef
-
-
-def _native_intensity_grid(plane, slice_token, species, idef, transition_idx,
-                           slider_values=None):
-    """Native (unresampled) 2-D SIMLINE intensity grid for one slice plane."""
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-
-    nx, ny = len(x_tokens), len(y_tokens)
-    Z = np.full((ny, nx), np.nan)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            tokens = _token_list_from_sliders(slider_values)
-            tokens[_PARAM_IDX[xk]] = xt
-            tokens[_PARAM_IDX[yk]] = yt
-            tokens[_PARAM_IDX[sk]] = slice_token
-            Z[iy, ix] = get_smli_intensity(
-                tokens, species, idef, transition_idx)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-    x_phys, y_phys, Z = gi.align_grid_axes_ascending(
-        x_phys, y_phys, Z, x_logscale=xdef['logscale'], y_logscale=ydef['logscale'],
-    )
-    return x_phys, y_phys, Z, xdef, ydef
 
 
 def fig_interpolation_comparison(result, xdef, ydef, *, title, zscale, color_map,
@@ -7135,29 +2257,6 @@ def fig_interpolation_comparison(result, xdef, ydef, *, title, zscale, color_map
         **_multi_panel_layout_kw(theme, height=420),
     )
     return fig
-
-
-def _shift_panel_colorbar_title(xdef):
-    if xdef['key'] == 'crir':
-        return 'log<sub>10</sub>(\u03B6<sub>match</sub>/\u03B6<sub>nom</sub>) [dex]'
-    if xdef['key'] == 'density':
-        return 'log<sub>10</sub>(n<sub>match</sub>/n<sub>nom</sub>) [dex]'
-    if xdef['key'] == 'fuv':
-        return 'log<sub>10</sub>(\u03C7<sub>match</sub>/\u03C7<sub>nom</sub>) [dex]'
-    return 'log<sub>10</sub>(x<sub>match</sub>/x<sub>nom</sub>) [dex]'
-
-
-def _parse_shift_rtol(value):
-    try:
-        v = float(value)
-        return v if np.isfinite(v) and v >= 0 else X_SHIFT_MATCH_RTOL
-    except (TypeError, ValueError):
-        return X_SHIFT_MATCH_RTOL
-
-
-def _parse_shift_scan_direction(value):
-    allowed = {o['value'] for o in X_SHIFT_DIRECTION_OPTIONS}
-    return value if value in allowed else X_SHIFT_SCAN_DIRECTION
 
 
 def fig_triple_atten_grid(plane, slice_title, Z_ref, Z_atten, x_phys, y_phys,
@@ -7307,149 +2406,6 @@ def fig_triple_atten_grid(plane, slice_title, Z_ref, Z_atten, x_phys, y_phys,
     return fig
 
 
-def build_slice_grid(plane, slice_token, quantity, interp_config=None):
-    """Build a 2-D array Z[iy, ix] for one parameter plane at fixed ``slice_token``."""
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-
-    nx, ny = len(x_tokens), len(y_tokens)
-    Z = np.full((ny, nx), np.nan)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            tokens = [_middle_token(p['key']) for p in PARAM_DEFS]
-            tokens[_PARAM_IDX[xk]] = xt
-            tokens[_PARAM_IDX[yk]] = yt
-            tokens[_PARAM_IDX[sk]] = slice_token
-            path = _grid['files'].get(tuple(tokens))
-            if path:
-                Z[iy, ix] = get_grid_scalar(path, quantity)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-
-    x_phys, y_phys, Z = gi.align_grid_axes_ascending(
-        x_phys, y_phys, Z,
-        x_logscale=xdef['logscale'],
-        y_logscale=ydef['logscale'],
-    )
-
-    if interp_config:
-        return resample_slice_grid(x_phys, y_phys, Z, xdef, ydef, **_interp_for(quantity, interp_config))
-    return x_phys, y_phys, Z, xdef, ydef
-
-
-def build_overlay_slice_grid(plane, slice_token, quantity, interp_config=None):
-    """Like ``build_slice_grid`` but reads scalars from the overlay HDF5 grid."""
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-
-    nx, ny = len(x_tokens), len(y_tokens)
-    Z = np.full((ny, nx), np.nan)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            tokens = [_middle_token(p['key']) for p in PARAM_DEFS]
-            tokens[_PARAM_IDX[xk]] = xt
-            tokens[_PARAM_IDX[yk]] = yt
-            tokens[_PARAM_IDX[sk]] = slice_token
-            path = _overlay_path_for_tokens(tokens)
-            if path:
-                Z[iy, ix] = get_grid_scalar(path, quantity)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-
-    x_phys, y_phys, Z = gi.align_grid_axes_ascending(
-        x_phys, y_phys, Z,
-        x_logscale=xdef['logscale'],
-        y_logscale=ydef['logscale'],
-    )
-
-    if interp_config:
-        return resample_slice_grid(x_phys, y_phys, Z, xdef, ydef, **_interp_for(quantity, interp_config))
-    return x_phys, y_phys, Z, xdef, ydef
-
-
-def build_slice_grids_for_quantities(plane, slice_token, quantities, interp_config=None,
-                                     overlay=False):
-    """Build several 2-D slice maps from one walk over the model files.
-
-    Species abundances are integrated together from each model's dens array so
-    ``Add all species`` does not repeat the HDF5 / volume-integral work.
-    """
-    quantities = [q for q in dict.fromkeys(quantities) if q]
-    if not quantities or not plane.get('active') or not _grid:
-        return {q: None for q in quantities}
-
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-    nx, ny = len(x_tokens), len(y_tokens)
-    Zs = {q: np.full((ny, nx), np.nan) for q in quantities}
-
-    species_qtys = [q for q in quantities if str(q).startswith('species:')]
-    cdens_qtys = [q for q in quantities if str(q).startswith('cdens:')]
-    other_qtys = [q for q in quantities if q not in species_qtys and q not in cdens_qtys]
-    species_names = [q.split(':', 1)[1] for q in species_qtys]
-    cdens_names = [q.split(':', 1)[1] for q in cdens_qtys]
-
-    ixk, iyk, isk = _PARAM_IDX[xk], _PARAM_IDX[yk], _PARAM_IDX[sk]
-    base_tokens = [_middle_token(p['key']) for p in PARAM_DEFS]
-
-    def _cell_path(xt, yt):
-        tokens = list(base_tokens)
-        tokens[ixk] = xt
-        tokens[iyk] = yt
-        tokens[isk] = slice_token
-        return (_overlay_path_for_tokens(tokens) if overlay
-                else _grid['files'].get(tuple(tokens)))
-
-    if species_qtys:
-        preload_models(_cell_path(xt, yt) for xt in x_tokens for yt in y_tokens)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            path = _cell_path(xt, yt)
-            if not path:
-                continue
-            if species_qtys:
-                model = get_model(path)
-                xs = _integrated_x_for_species(model, species_names)
-                for q, sp in zip(species_qtys, species_names):
-                    val = xs[sp]
-                    Zs[q][iy, ix] = val
-                    _scalar_cache[(path, q)] = val
-            if cdens_qtys:
-                try:
-                    with h5py.File(path, 'r') as hf:
-                        for q, sp in zip(cdens_qtys, cdens_names):
-                            val = _total_column_density_from_hf(hf, sp)
-                            Zs[q][iy, ix] = val
-                            _scalar_cache[(path, q)] = val
-                except OSError:
-                    pass
-            for q in other_qtys:
-                Zs[q][iy, ix] = get_grid_scalar(path, q)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-    results = {}
-    for q, Z in Zs.items():
-        xp, yp, Zq = gi.align_grid_axes_ascending(
-            x_phys, y_phys, Z,
-            x_logscale=xdef['logscale'],
-            y_logscale=ydef['logscale'],
-        )
-        if interp_config:
-            results[q] = resample_slice_grid(xp, yp, Zq, xdef, ydef, **_interp_for(q, interp_config))
-        else:
-            results[q] = (xp, yp, Zq, xdef, ydef)
-    return results
-
-
 def fig_contour_plane(plane, slice_idx, quantity, zscale,
                       shift_rtol=X_SHIFT_MATCH_RTOL,
                       shift_scan_direction=X_SHIFT_SCAN_DIRECTION,
@@ -7464,11 +2420,11 @@ def fig_contour_plane(plane, slice_idx, quantity, zscale,
     """
     if not plane.get('active'):
         return placeholder_fig(theme=theme)
-    if not _grid:
+    if not state._grid:
         return placeholder_fig('Load a grid directory', theme=theme)
 
     sk = plane['slice']
-    slice_tokens = _grid['axis_tokens'][sk]
+    slice_tokens = state._grid['axis_tokens'][sk]
     if not slice_tokens:
         return placeholder_fig('No slice axis', theme=theme)
 
@@ -7502,7 +2458,7 @@ def fig_contour_plane(plane, slice_idx, quantity, zscale,
     Z_ov = None
     if overlay_grid is not None:
         _, _, Z_ov, _, _ = overlay_grid
-    elif _overlay and slice_grid is None:
+    elif state._overlay and slice_grid is None:
         _, _, Z_ov, _, _ = build_overlay_slice_grid(
             plane, slice_token, quantity, interp_config=interp_config)
     if Z_ov is not None and np.any(np.isfinite(Z_ov)):
@@ -7556,63 +2512,6 @@ def make_contour_plots(quantity, zscale, slice_indices,
     )
 
 
-def _intensity_map_combos(species_value, transition_value, idef):
-    """``(species, transition_idx)`` pairs that exist in the loaded SIMLINE grid.
-
-    Transitions are encoded per species as ``'species||idx'`` (one dropdown per
-    species), so an index is never applied to another species.  Order follows
-    the species selection, then the transition selection.
-    """
-    idef = idef or SIMLINE_DEFAULT_IDEF
-    species_list = _as_str_list(species_value)
-    picked = {}
-    for raw in _as_str_list(transition_value):
-        sp, sep, idx = raw.rpartition('||')
-        if sep and idx.lstrip('-').isdigit():
-            picked.setdefault(sp, []).append(int(idx))
-    combos = []
-    for sp in species_list:
-        n = len(_simline_transition_options(sp, idef))
-        for tidx in dict.fromkeys(picked.get(sp, [])):
-            if 0 <= tidx < n:
-                combos.append((sp, tidx))
-    return combos
-
-
-def build_intensity_slice_grid(plane, slice_token, species, idef, transition_idx,
-                               overlay=False, interp_config=None,
-                               slider_values=None):
-    """Build a 2-D SIMLINE intensity array for one parameter plane."""
-    xk, yk, sk = _plane_plot_axes(plane)
-    x_tokens = _grid['axis_tokens'][xk]
-    y_tokens = _grid['axis_tokens'][yk]
-    xdef, ydef = _param_def(xk), _param_def(yk)
-
-    nx, ny = len(x_tokens), len(y_tokens)
-    Z = np.full((ny, nx), np.nan)
-    for ix, xt in enumerate(x_tokens):
-        for iy, yt in enumerate(y_tokens):
-            tokens = _token_list_from_sliders(slider_values)
-            tokens[_PARAM_IDX[xk]] = xt
-            tokens[_PARAM_IDX[yk]] = yt
-            tokens[_PARAM_IDX[sk]] = slice_token
-            Z[iy, ix] = get_smli_intensity(
-                tokens, species, idef, transition_idx, overlay=overlay)
-
-    x_phys = np.array([_physical_param_value(xdef['key'], t) for t in x_tokens], dtype=float)
-    y_phys = np.array([_physical_param_value(ydef['key'], t) for t in y_tokens], dtype=float)
-
-    x_phys, y_phys, Z = gi.align_grid_axes_ascending(
-        x_phys, y_phys, Z,
-        x_logscale=xdef['logscale'],
-        y_logscale=ydef['logscale'],
-    )
-
-    if interp_config:
-        return resample_slice_grid(x_phys, y_phys, Z, xdef, ydef, **interp_config)
-    return x_phys, y_phys, Z, xdef, ydef
-
-
 def fig_intensity_contour_plane(plane, slice_idx, species, idef, transition_idx, zscale,
                                 shift_rtol=X_SHIFT_MATCH_RTOL,
                                 shift_scan_direction=X_SHIFT_SCAN_DIRECTION,
@@ -7623,13 +2522,13 @@ def fig_intensity_contour_plane(plane, slice_idx, species, idef, transition_idx,
     """Contour plot of SIMLINE intensity on one parameter slice plane."""
     if not plane.get('active'):
         return placeholder_fig(theme=theme)
-    if not _grid:
+    if not state._grid:
         return placeholder_fig('Load a grid or line intensities', theme=theme)
-    if not _simline:
+    if not state._simline:
         return placeholder_fig('Load line intensities on the Load tab', theme=theme)
 
     sk = plane['slice']
-    slice_tokens = _grid['axis_tokens'][sk]
+    slice_tokens = state._grid['axis_tokens'][sk]
     if not slice_tokens:
         return placeholder_fig('No slice axis', theme=theme)
 
@@ -7669,7 +2568,7 @@ def fig_intensity_contour_plane(plane, slice_idx, species, idef, transition_idx,
     subject = f'{sp_html} {tlabel}'.strip()
 
     cmap = _parse_grid_colorscale(colorscale)
-    if _simline_overlay:
+    if state._simline_overlay:
         _, _, Z_ov, _, _ = build_intensity_slice_grid(
             plane, slice_token, species, idef, transition_idx, overlay=True,
             interp_config=interp_config, slider_values=slider_values)
@@ -7742,169 +2641,6 @@ def make_intensity_contour_plots(species, idef, transition_idx, zscale, slice_in
     )
 
 
-def _slice_token_from_index(plane, slice_idx):
-    """Resolve the fixed-axis token for a slice plane slider index."""
-    sk = plane['slice']
-    slice_tokens = _grid['axis_tokens'][sk]
-    if not slice_tokens:
-        return None
-    try:
-        return slice_tokens[int(slice_idx)]
-    except (IndexError, TypeError, ValueError):
-        return slice_tokens[0]
-
-
-def _rgb_slice_title(plane, slice_token):
-    sdef = _param_def(plane['slice'])
-    slice_disp = _param_token_disp(sdef, slice_token)
-    unit = f' {sdef["unit"]}' if sdef['unit'] else ''
-    return (f'{plane["title"]}<br>'
-            f'<sup style="font-size:11px">{sdef["name"]} = {slice_disp}{unit}</sup>')
-
-
-def _default_rgb_grid_species(species_list):
-    species_list = list(species_list or [])
-    chosen = [s for s in RGB_DEFAULT_GRID_SPECIES if s in species_list]
-    for s in species_list:
-        if s not in chosen:
-            chosen.append(s)
-        if len(chosen) >= 3:
-            break
-    while len(chosen) < 3:
-        chosen.append(None)
-    return chosen[:3]
-
-
-def _default_rgb_line_keys(idef):
-    keys = gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
-    chosen = []
-    for base in RGB_DEFAULT_GRID_SPECIES:
-        match = rgb_phase.exact_base_key(base, keys)
-        if match:
-            chosen.append(match)
-    for k in keys:
-        if k not in chosen:
-            chosen.append(k)
-        if len(chosen) >= 3:
-            break
-    while len(chosen) < 3:
-        chosen.append(None)
-    return chosen[:3]
-
-
-def _resolve_simline_line(line_key, idef):
-    """Return ``(species, transition_idx)`` for a spectroscopic line key."""
-    if not line_key or not _simline:
-        return None
-    lookup = gf._line_lookup(_simline, idef or SIMLINE_DEFAULT_IDEF)
-    return lookup.get(line_key)
-
-
-def _find_simline_base_line(base_name, idef, preferred_keys=None):
-    """Find a SIMLINE line key whose bare species matches ``base_name``."""
-    keys = list(preferred_keys or [])
-    keys.extend(gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF))
-    return rgb_phase.exact_base_key(base_name, keys)
-
-
-def _parse_rgb_conv_factors(*values):
-    """Three positive channel conversion factors (default 1)."""
-    out = []
-    for v in list(values)[:3]:
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            f = 1.0
-        if not np.isfinite(f) or f <= 0:
-            f = 1.0
-        out.append(f)
-    while len(out) < 3:
-        out.append(1.0)
-    return out[:3]
-
-
-def _channel_conv_factor(key, channel_keys, conv_factors):
-    """Conversion factor for ``key`` if it is one of the RGB channels."""
-    if not key or not channel_keys or not conv_factors:
-        return 1.0
-    try:
-        return float(conv_factors[list(channel_keys).index(key)])
-    except (ValueError, IndexError, TypeError):
-        return 1.0
-
-
-def _grid_rgb_transition_layers(plane, slice_token, flags, interp_config,
-                                species_trio=None, conv_factors=None):
-    """Optional H–H₂ / C–CO / CO–JCO ratio grids from HDF5 abundances."""
-    flags = set(flags or [])
-    species = list((_grid or {}).get('species') or [])
-    trio = list(species_trio or [])
-    cfs = _parse_rgb_conv_factors(*(conv_factors or []))
-    layers = []
-    if 'hh2' in flags and 'H' in species and 'H2' in species:
-        _, _, zh, _, _ = build_slice_grid(
-            plane, slice_token, 'species:H', interp_config=interp_config)
-        _, _, zh2, _, _ = build_slice_grid(
-            plane, slice_token, 'species:H2', interp_config=interp_config)
-        layers.append((rgb_phase.hh2_ratio(zh, zh2), '--', 'H-H2'))
-    if 'cco' in flags:
-        # Prefer RGB-channel C/CO (same data + conversion factors) like KoSens.
-        c_sp = rgb_phase.exact_base_key('C', trio) or rgb_phase.exact_base_key('C', species)
-        co_sp = rgb_phase.exact_base_key('CO', trio) or rgb_phase.exact_base_key('CO', species)
-        if c_sp and co_sp:
-            _, _, zc, _, _ = build_slice_grid(
-                plane, slice_token, f'species:{c_sp}', interp_config=interp_config)
-            _, _, zco, _, _ = build_slice_grid(
-                plane, slice_token, f'species:{co_sp}', interp_config=interp_config)
-            zc = zc * _channel_conv_factor(c_sp, trio, cfs)
-            zco = zco * _channel_conv_factor(co_sp, trio, cfs)
-            layers.append((rgb_phase.ratio_grid(zc, zco), '-', 'C-CO'))
-    if 'cojco' in flags:
-        co_sp = 'CO' if 'CO' in species else rgb_phase.exact_base_key('CO', species)
-        jco_sp = 'JCO' if 'JCO' in species else rgb_phase.exact_base_key('JCO', species)
-        if co_sp and jco_sp:
-            _, _, zco, _, _ = build_slice_grid(
-                plane, slice_token, f'species:{co_sp}', interp_config=interp_config)
-            _, _, zjco, _, _ = build_slice_grid(
-                plane, slice_token, f'species:{jco_sp}', interp_config=interp_config)
-            layers.append((rgb_phase.ratio_grid(zco, zjco), '-.', 'CO-JCO'))
-    return layers
-
-
-def _intensity_rgb_transition_layers(plane, slice_token, flags, idef,
-                                     channel_keys, interp_config, slider_values,
-                                     conv_factors=None):
-    """H–H₂ from HDF5; C–CO from SIMLINE intensities. No CO–JCO for lines."""
-    flags = set(flags or [])
-    channel_keys = list(channel_keys or [])
-    cfs = _parse_rgb_conv_factors(*(conv_factors or []))
-    layers = []
-    if 'hh2' in flags and _grid_has_hdf5():
-        species = list((_grid or {}).get('species') or [])
-        if 'H' in species and 'H2' in species:
-            _, _, zh, _, _ = build_slice_grid(
-                plane, slice_token, 'species:H', interp_config=interp_config)
-            _, _, zh2, _, _ = build_slice_grid(
-                plane, slice_token, 'species:H2', interp_config=interp_config)
-            layers.append((rgb_phase.hh2_ratio(zh, zh2), '--', 'H-H2'))
-    if 'cco' in flags and _simline:
-        c_key = _find_simline_base_line('C', idef, channel_keys)
-        co_key = _find_simline_base_line('CO', idef, channel_keys)
-        c_res = _resolve_simline_line(c_key, idef) if c_key else None
-        co_res = _resolve_simline_line(co_key, idef) if co_key else None
-        if c_res and co_res:
-            _, _, zc, _, _ = build_intensity_slice_grid(
-                plane, slice_token, c_res[0], idef, c_res[1],
-                interp_config=interp_config, slider_values=slider_values)
-            _, _, zco, _, _ = build_intensity_slice_grid(
-                plane, slice_token, co_res[0], idef, co_res[1],
-                interp_config=interp_config, slider_values=slider_values)
-            zc = zc * _channel_conv_factor(c_key, channel_keys, cfs)
-            zco = zco * _channel_conv_factor(co_key, channel_keys, cfs)
-            layers.append((rgb_phase.ratio_grid(zc, zco), '-', 'C-CO'))
-    return layers
-
-
 def fig_grid_rgb_plane(plane, slice_idx, species_trio, transition_flags,
                        interp_config=None, theme='light', conv_factors=None,
                        extra_species=None):
@@ -7915,7 +2651,7 @@ def fig_grid_rgb_plane(plane, slice_idx, species_trio, transition_flags,
     """
     if not plane.get('active'):
         return placeholder_fig(theme=theme)
-    if not _grid or not _grid_has_hdf5():
+    if not state._grid or not _grid_has_hdf5():
         return placeholder_fig('Load an HDF5 grid for abundance RGB maps', theme=theme)
     species_trio = list(species_trio or [])
     if len(species_trio) < 3 or any(not s for s in species_trio[:3]):
@@ -7975,7 +2711,7 @@ def fig_intensity_rgb_plane(plane, slice_idx, line_keys, idef, transition_flags,
     """RGB line-intensity dominance map for one SIMLINE slice plane."""
     if not plane.get('active'):
         return placeholder_fig(theme=theme)
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         return placeholder_fig('Load a grid and line intensities', theme=theme)
     line_keys = list(line_keys or [])
     if len(line_keys) < 3 or any(not k for k in line_keys[:3]):
@@ -8058,83 +2794,6 @@ def make_intensity_rgb_plots(line_keys, idef, transition_flags, slice_indices,
     )
 
 
-_SPECTRUM_GROUP = '/Integrated quantities/Spectrum'
-_WAVELENGTH_TO_UM = {'micron': 1.0, 'um': 1.0, 'A': 1e-4, 'nm': 1e-3, 'cm': 1e4, 'm': 1e6}
-_FREQUENCY_TO_GHZ = {'Hz': 1e-9, 'MHz': 1e-3, 'GHz': 1.0}
-_C_UM_GHZ = 2.99792458e5  # c in µm·GHz: ν[GHz] = c / λ[µm]
-
-
-def read_hdf5_spectrum(path):
-    """Spectra stored under ``Integrated quantities/Spectrum`` (KOSMA-τ and Meudon).
-
-    Column meaning and units come from the HDF5 metadata: wavelength / frequency
-    columns are recognised by unit, every other column is a series.  Returns a
-    list of ``dict(name, wavelength_um, frequency_ghz, series=[(label, unit, y)])``
-    sorted by wavelength; ``[]`` when the file has no spectrum.
-    """
-    columns = {}
-    try:
-        with h5py.File(path, 'r') as hf:
-            if METADATA_PATH not in hf:
-                return []
-            for row in hf[METADATA_PATH][:]:
-                group = _dec(row[0]).strip()
-                if not group.startswith(_SPECTRUM_GROUP):
-                    continue
-                dset = group.rstrip('/') + '/' + _dec(row[1]).strip()
-                try:
-                    col = int(float(_dec(row[2])))
-                except (ValueError, TypeError):
-                    continue
-                columns.setdefault(dset, []).append(
-                    (col, _dec(row[4]).strip(), _dec(row[6]).strip()))
-            arrays = {d: np.asarray(hf[d][()], dtype=float)
-                      for d in columns if d in hf and hf[d].ndim == 2}
-    except OSError:
-        return []
-
-    spectra = []
-    for dset, cols in columns.items():
-        arr = arrays.get(dset)
-        if arr is None:
-            continue
-        wl = nu = None
-        series = []
-        for col, label, unit in sorted(cols):
-            if col >= arr.shape[1]:
-                continue
-            values = arr[:, col]
-            if unit in _WAVELENGTH_TO_UM and wl is None:
-                wl = values * _WAVELENGTH_TO_UM[unit]
-            elif unit in _FREQUENCY_TO_GHZ and nu is None:
-                nu = values * _FREQUENCY_TO_GHZ[unit]
-            else:
-                # KOSMA-τ writes 1e-70 for "no emission".
-                y = np.where(np.abs(values) > 1e-60, values, np.nan)
-                if np.any(np.isfinite(y)):
-                    series.append((label, unit, y))
-        if wl is None and nu is None or not series:
-            continue
-        with np.errstate(divide='ignore', invalid='ignore'):
-            wl = wl if wl is not None else _C_UM_GHZ / nu
-            nu = nu if nu is not None else _C_UM_GHZ / wl
-        order = np.argsort(wl)
-        spectra.append(dict(
-            name=dset[len(_SPECTRUM_GROUP):].strip('/'),
-            wavelength_um=wl[order], frequency_ghz=nu[order],
-            series=[(label, unit, y[order]) for label, unit, y in series],
-        ))
-    return spectra
-
-
-# Spectral regimes in µm (IPAC infrared definitions; 91.2 nm = Lyman limit).
-# Edges vary between sources; these are for orientation only.
-SPECTRAL_REGIMES = (
-    ('EUV', 0.01, 0.0912), ('FUV', 0.0912, 0.2), ('NUV', 0.2, 0.4),
-    ('Vis', 0.4, 0.7), ('NIR', 0.7, 5.0), ('MIR', 5.0, 25.0),
-    ('FIR', 25.0, 350.0), ('sub-mm', 350.0, 1000.0), ('mm', 1000.0, 1e4),
-    ('cm', 1e4, 1e6),
-)
 _REGIME_FILLS = ('#7b61ff', '#1f77b4', '#17becf', '#2ca02c', '#bcbd22',
                  '#ff7f0e', '#d62728', '#e377c2', '#8c564b', '#7f7f7f')
 
@@ -8217,9 +2876,9 @@ def fig_intensity_spectrum(values, species, idef, theme='light', int_slice_indic
 
     ``species`` may be a list; each selected species is overplotted.
     """
-    if not _grid:
+    if not state._grid:
         return placeholder_fig('Load a grid or line intensities', theme=theme)
-    if not _simline:
+    if not state._simline:
         return placeholder_fig('Load line intensities on the Load tab', theme=theme)
     species_list = _as_str_list(species)
     if not species_list:
@@ -8283,14 +2942,6 @@ def fig_intensity_spectrum(values, species, idef, theme='light', int_slice_indic
         showlegend=len(species_list) > 1,
     )
     return fig
-
-
-def _obs_fit_val_err(val, err, decimals=3):
-    if not np.isfinite(val):
-        return '—'
-    if not np.isfinite(err) or err == 0:
-        return f'{val:.{decimals}g}'
-    return f'{val:.{decimals}g} ± {err:.{decimals}g}'
 
 
 def _obs_fit_summary_layout(result):
@@ -8369,49 +3020,6 @@ def _obs_fit_summary_layout(result):
     ], style={'fontSize': '13px', 'lineHeight': '1.55'})
 
 
-def _run_obs_spectrum_fit(obs_path, obs_hdu, obs_row_mode, obs_row_index,
-                          obs_v_low, obs_v_high, obs_n_gauss, do_fit,
-                          amplitudes=None, centers=None, fwhms=None,
-                          lock_user=False):
-    """Load observational spectrum; optionally run Gaussian fit."""
-    path = (obs_path or '').strip()
-    if not path or not os.path.isfile(os.path.expanduser(path)):
-        return None, None, None
-
-    try:
-        row = osf.parse_row_selection(obs_row_mode, obs_row_index)
-        v_lo = float(obs_v_low if obs_v_low is not None else DEFAULT_OBS_V_LOW)
-        v_hi = float(obs_v_high if obs_v_high is not None else DEFAULT_OBS_V_HIGH)
-        hdu = int(obs_hdu if obs_hdu is not None else 1)
-        n_g = max(1, int(obs_n_gauss or 1))
-    except (TypeError, ValueError) as exc:
-        return None, None, str(exc)
-
-    try:
-        if do_fit:
-            result = osf.spectrum_fitting(
-                path, row, v_lo, v_hi, hdu_index=hdu, n_gaussians=n_g,
-                amplitudes=amplitudes, centers=centers, fwhms=fwhms,
-                lock_user=bool(lock_user))
-            return result.v, result.y, result
-        v, y, _, _ = osf.extract_spectrum_only(path, row, v_lo, v_hi, hdu_index=hdu)
-        return v, y, None
-    except Exception as exc:
-        return None, None, str(exc)
-
-
-def _pv_spectrum_ylabel(quantity, bunit='K'):
-    if quantity == 'tau':
-        return '\u03c4'
-    return f'T<sub>mb</sub> ({bunit})'
-
-
-def _pv_spectrum_hover_y(quantity):
-    if quantity == 'tau':
-        return '\u03c4 = %{y:.4g}'
-    return 'T<sub>mb</sub> = %{y:.4g} K'
-
-
 def fig_spectra_plot(values, species, transitions, positions_text,
                      obs_path=None, obs_hdu=None, obs_row_mode='mean',
                      obs_row_index=None, obs_v_low=None, obs_v_high=None,
@@ -8429,13 +3037,13 @@ def fig_spectra_plot(values, species, transitions, positions_text,
     has_simline_request = bool(species and transitions)
     simline_subtitle = ''
 
-    if has_simline_request and _grid and _simline:
+    if has_simline_request and state._grid and state._simline:
         if isinstance(transitions, (list, tuple)):
             trans_list = [tr for tr in transitions if tr]
         else:
             trans_list = [transitions] if transitions else []
 
-        tokens = _tokens_from_values(values) if _grid else None
+        tokens = _tokens_from_values(values) if state._grid else None
         positions = ss.parse_position_list(positions_text)
 
         if tokens is not None and trans_list:
@@ -8548,9 +3156,9 @@ def fig_spectra_plot(values, species, transitions, positions_text,
         if fit_error:
             return placeholder_fig(f'Observational spectrum: {fit_error}', theme=theme), None, fit_error
         if has_simline_request:
-            if not _grid:
+            if not state._grid:
                 return placeholder_fig('Load a grid or line intensities', theme=theme), None, None
-            if not _simline:
+            if not state._simline:
                 return placeholder_fig('Load line intensities on the Load tab',
                                        theme=theme), None, None
             return placeholder_fig('Select species and transition(s)', theme=theme), None, None
@@ -8602,74 +3210,6 @@ def fig_simline_spectrum(values, species, transitions, positions_text, theme='li
     fig, _, _ = fig_spectra_plot(
         values, species, transitions, positions_text, theme=theme)
     return fig
-
-
-def _cv_velocity_window(v_low, v_high):
-    lo = float(v_low if v_low is not None else DEFAULT_OBS_V_LOW)
-    hi = float(v_high if v_high is not None else DEFAULT_OBS_V_HIGH)
-    if lo > hi:
-        lo, hi = hi, lo
-    return lo, hi
-
-
-def _load_cv_cube(path, hdu):
-    path = os.path.abspath(os.path.expanduser(str(path or '').strip()))
-    if not path or not os.path.isfile(path):
-        return None, 'Enter a CLASS MATRIX or spectral-cube FITS path (file or directory)'
-    try:
-        hdu_i = int(hdu) if hdu is not None else None
-    except (TypeError, ValueError):
-        hdu_i = None
-    try:
-        return cv.load_spectral_cube(path, hdu_index=hdu_i), None
-    except Exception as exc:
-        try:
-            alt = cv.default_hdu_index(path)
-            if hdu_i is None or alt != hdu_i:
-                return cv.load_spectral_cube(path, hdu_index=alt), None
-        except Exception:
-            pass
-        return None, str(exc)
-
-
-def _cv_spec_mode(spec_mode):
-    mode = (spec_mode or DEFAULT_CUBE_SPEC_MODE).strip().lower()
-    return 'mean' if mode == 'mean' else 'pixel'
-
-
-def _cv_row_selection(cube, selection, spec_mode='pixel'):
-    """Rows for the displayed spectrum: whole map, or the click / lasso selection."""
-    if _cv_spec_mode(spec_mode) == 'mean':
-        return list(range(int(cube.n_spectra)))
-    if not selection:
-        return []
-    rows = selection.get('rows') or []
-    out = []
-    for r in rows:
-        try:
-            ri = int(r)
-        except (TypeError, ValueError):
-            continue
-        if 0 <= ri < cube.n_spectra:
-            out.append(ri)
-    return out
-
-
-def _cv_map_metric(metric):
-    return (metric or DEFAULT_CUBE_MAP_METRIC).strip().lower()
-
-
-def _cv_channel_marks(nchan):
-    """Sparse slider marks so a 170-channel cube stays readable."""
-    n = max(int(nchan or 1), 1)
-    last = n - 1
-    marks = {0: '0'}
-    if last > 0:
-        marks[last] = str(last)
-        mid = last // 2
-        if mid not in marks:
-            marks[mid] = str(mid)
-    return marks
 
 
 def fig_cube_map(path, hdu, metric, v_low, v_high, colorscale, zscale,
@@ -8792,10 +3332,6 @@ def fig_cube_map(path, hdu, metric, v_low, v_high, colorscale, zscale,
     return fig
 
 
-_CV_CHMAP_COLS = 5
-_CV_CHMAP_ROW_PX = 270
-
-
 def fig_cube_channel_maps(path, hdu, v_start, v_end, bin_kms, colorscale, zscale,
                           theme='light'):
     """Grid of velocity channel maps (∫T dv per velocity bin), one shared colour scale."""
@@ -8873,14 +3409,6 @@ def fig_cube_channel_maps(path, hdu, v_start, v_end, bin_kms, colorscale, zscale
         'uirevision': f'cv-chmap|{cube.path}',
     })
     return fig
-
-
-def _cv_float(x):
-    try:
-        f = float(x)
-    except (TypeError, ValueError):
-        return None
-    return f if np.isfinite(f) else None
 
 
 def fig_cube_pv_cut(path, hdu, ra0, dec0, ra1, dec1, width, v_low, v_high,
@@ -9104,25 +3632,6 @@ def fig_cube_ppv(path, hdu, colorscale, theme='light', overlays=None):
     return fig
 
 
-def _cv_identify_window_lines(cube, line_catalog, v_source, eu_max):
-    """Catalog lines whose observed frequency falls in the cube's spectral window."""
-    win = None if cube is None else cube.freq_window_ghz()
-    line_rows, line_err = [], None
-    if win is not None:
-        try:
-            eu = float(eu_max) if eu_max not in (None, '') else None
-        except (TypeError, ValueError):
-            eu = 150.0
-        try:
-            vsrc = float(v_source) if v_source is not None else 0.0
-        except (TypeError, ValueError):
-            vsrc = 0.0
-        line_rows, line_err = lc.identify_lines(
-            win[0], win[1], catalog=line_catalog or DEFAULT_CUBE_LINECAT,
-            v_source_kms=vsrc, eu_max_k=eu)
-    return win, line_rows, line_err
-
-
 def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
                       theme='light', gauss_amps=None, gauss_centers=None,
                       gauss_fwhms=None, gauss_lock=False,
@@ -9329,43 +3838,6 @@ def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
     return fig, summary, line_table, _fit_guess_values(fit_result)
 
 
-def _fit_guess_values(fit_result):
-    """Fitted Peak / v0 / FWHM per component, rounded for the guess boxes; None if no fit."""
-    if fit_result is None:
-        return None
-    return {
-        'amp': [float(f'{a:.4g}') for a in fit_result.amplitudes],
-        'v0': [round(float(c), 3) for c in fit_result.centers],
-        'fwhm': [round(float(osf.sigma_to_fwhm(sg)), 3) for sg in fit_result.sigmas],
-    }
-
-
-_GUESS_KEYS = ('amp', 'v0', 'fwhm')
-
-
-def _same_number(a, b):
-    try:
-        a, b = float(a), float(b)
-    except (TypeError, ValueError):
-        return False
-    return abs(a - b) <= 1e-9 * max(1.0, abs(b))
-
-
-def _is_auto_box(value, shown, i):
-    """A box is 'auto' when empty or still showing the number the last fit put there."""
-    return value in (None, '') or (i < len(shown) and _same_number(value, shown[i]))
-
-
-def user_guesses(columns, shown):
-    """Starting values for the fit: only numbers the user typed or changed.
-    Boxes that are empty or still show the last fitted number count as auto
-    (None), so every new fit starts from a fresh auto-guess of the current spectrum."""
-    shown = shown or {}
-    return [[None if _is_auto_box(v, shown.get(k) or [], i) else v
-             for i, v in enumerate(col or [])]
-            for k, col in zip(_GUESS_KEYS, columns)]
-
-
 def guess_boxes_after_fit(fit, columns, shown, reset=False):
     """Box values after a fit plus the record of what the fit wrote.
 
@@ -9390,19 +3862,6 @@ def guess_boxes_after_fit(fit, columns, shown, reset=False):
         out.append(col_out)
         new_shown[k] = rec
     return out, new_shown
-
-
-def _fmt_cv(val, unit='', decimals=3):
-    if val is None:
-        return '—'
-    try:
-        x = float(val)
-    except (TypeError, ValueError):
-        return '—'
-    if not np.isfinite(x):
-        return '—'
-    text = f'{x:.{decimals}g}'
-    return f'{text} {unit}'.strip()
 
 
 def _cube_stats_layout(cube, sky, meas, fit_result, v_low, v_high, spec_mode='pixel',
@@ -9636,9 +4095,9 @@ def _line_id_table_layout(cube, freq_window, line_rows, error, v_source):
 def fig_simline_pv(values, species, transition, pos_min, pos_max, zscale,
                    colorscale, pv_quantity='intensity', theme='light'):
     """Position-velocity diagram from a SimLine PV FITS cube."""
-    if not _grid:
+    if not state._grid:
         return placeholder_fig('Load a grid or line intensities', theme=theme)
-    if not _simline:
+    if not state._simline:
         return placeholder_fig('Load line intensities on the Load tab', theme=theme)
     if isinstance(transition, (list, tuple)):
         transition = transition[0] if transition else None
@@ -9721,108 +4180,6 @@ def fig_simline_pv(values, species, transition, pos_min, pos_max, zscale,
     return fig
 
 
-def _tokens_key(tokens):
-    return tuple(int(t) for t in tokens)
-
-
-def _filepath_for_tokens(tokens):
-    """Resolve an HDF5 path from a token tuple (main grid, then overlay)."""
-    if not tokens:
-        return None
-    key = _tokens_key(tokens)
-    if _grid:
-        path = _grid.get('files', {}).get(key)
-        if path:
-            return path
-    if _overlay:
-        path = _overlay.get('files', {}).get(key)
-        if path:
-            return path
-    return None
-
-
-def _model_profile_label(tokens, include_atten=True):
-    """Legend label from model token tuple: n_H, FUV χ, and ζ (optional atten tag)."""
-    if not tokens or len(tokens) < N_PARAMS:
-        return 'model'
-    dens = _physical_param_value('density', tokens[_PARAM_IDX['density']], tokens=tokens)
-    fuv = _physical_param_value('fuv', tokens[_PARAM_IDX['fuv']], tokens=tokens)
-    zeta = _physical_param_value('crir', tokens[_PARAM_IDX['crir']], tokens=tokens)
-    parts = [
-        f'n<sub>H</sub> = {_sci_label(dens)} cm\u207b\u00b3',
-        f'\u03c7 = {_sci_label(fuv)}',
-        f'\u03b6 = {_sci_label(zeta)} s\u207b\u00b9',
-    ]
-    if include_atten:
-        parts.append(f'atten {_atten_disp(tokens[_PARAM_IDX["atten"]])}')
-    return ', '.join(parts)
-
-
-def _cr_atten_profile_label(tokens):
-    """Legend label for one CR attenuation model profile."""
-    return _model_profile_label(tokens, include_atten=True)
-
-
-def _overlay_variants_for_sliders(values):
-    """All overlay models matching the current density / mass / FUV / metallicity."""
-    if not _overlay or not _grid:
-        return []
-    tokens = _tokens_from_values(values)
-    if tokens is None:
-        return []
-    prefix = tuple(tokens[:4])
-    out = []
-    for tok in _overlay['files']:
-        if tuple(tok[:4]) == prefix:
-            out.append(list(tok))
-    return sorted(out)
-
-
-def _plotly_log_range(vmin, vmax):
-    """Plotly log-axis ``range`` is in log10(data) units, not linear data values."""
-    return [float(np.log10(vmin)), float(np.log10(vmax))]
-
-
-def _cr_atten_profile_curve(model, x_axis='nh2', extrapolate=True):
-    """Return (x, zeta_h2) arrays for one loaded model."""
-    if model is None:
-        return None, None
-    cosray = model.get('cosray')
-    if cosray is None:
-        return None, None
-    zeta = cra.zeta_h2_from_cosray(cosray)
-    if x_axis == 'av':
-        x = model.get('av')
-        x_label_kind = 'av'
-    else:
-        x = _cr_atten_nh_column(model)
-        x_label_kind = 'nh2'
-    if x is None:
-        return None, None
-    x, zeta = _align_depth_profiles(x, zeta)
-    x = np.asarray(x, dtype=float)
-    zeta = np.asarray(zeta, dtype=float)
-    mask = np.isfinite(x) & np.isfinite(zeta) & (x > 0) & (zeta > 0)
-    x, zeta = x[mask], zeta[mask]
-    if x.size == 0:
-        return None, None
-    if extrapolate and x_label_kind == 'nh2':
-        x, zeta = cra.extrapolate_profile_loglog(x, zeta, x_max=2.0 * cra.DEFAULT_NH2_MAX)
-    return x, zeta
-
-
-def _cr_atten_nh_column(model):
-    """N_H = N(H) + 2 N(H₂) profile (KoSens ``CRIR_ratio`` x-axis)."""
-    nh2, nh = model.get('nh2_profile'), model.get('nh_profile')
-    if nh2 is None:
-        return None
-    nh2 = np.asarray(nh2, dtype=float)
-    if nh is None:
-        return 2.0 * nh2
-    n = min(nh2.size, len(nh))
-    return np.asarray(nh, dtype=float)[:n] + 2.0 * nh2[:n]
-
-
 def _add_padovani_band(fig, n_h2, zeta, color, name, show_legend=True):
     """Add a Padovani reference line and ± factor-of-2 band."""
     z_lo = zeta / 2.0
@@ -9859,19 +4216,6 @@ def _hex_to_rgba(color, alpha):
         b = int(hex_color[5:7], 16)
         return f'rgba({r},{g},{b},{alpha})'
     return f'rgba(128,128,128,{alpha})'
-
-
-def _cr_atten_onset(model, x_axis, stopping_rate):
-    """(x, ζ_H2) where N_eff = N(H2) + N(H)/2 first reaches ``stopping_rate`` (KoSens onset)."""
-    nh2, nh, cosray = model.get('nh2_profile'), model.get('nh_profile'), model.get('cosray')
-    x = model.get('av') if x_axis == 'av' else _cr_atten_nh_column(model)
-    if any(v is None for v in (nh2, nh, cosray, x)) or stopping_rate <= 0:
-        return None
-    n = min(len(nh2), len(nh), len(cosray), len(x))
-    hit = np.flatnonzero(cra.effective_column(nh2[:n], nh[:n]) >= stopping_rate)
-    if not hit.size:
-        return None
-    return float(x[hit[0]]), float(cra.zeta_h2_from_cosray(cosray[hit[0]]))
 
 
 def fig_cr_attenuation(profiles, active_keys, x_axis='nh2', show_padovani=True,
@@ -9933,7 +4277,7 @@ def fig_cr_attenuation(profiles, active_keys, x_axis='nh2', show_padovani=True,
 
     if not fig.data:
         msg = 'Add model profiles with the buttons above'
-        if not _grid:
+        if not state._grid:
             msg = 'Load a grid directory on the Load tab'
         return placeholder_fig(msg, theme=theme)
 
@@ -9968,29 +4312,16 @@ def fig_cr_attenuation(profiles, active_keys, x_axis='nh2', show_padovani=True,
     return fig
 
 
-def _load_model_pair(values):
-    """Return (model, overlay) for the selected grid point, or (None, None)."""
-    if not _grid:
-        return None, None
-    filepath = current_file(values)
-    if filepath is None:
-        return None, None
-    model = get_model(filepath)
-    ov_path = overlay_file(values)
-    overlay = get_model(ov_path) if ov_path else None
-    return model, overlay
-
-
 def make_profile_plots(values, xvar, xscale, yscale, custom_species, theme='light',
                        x_min=None):
     x_min = _parse_x_min(x_min)
     model, overlay = _load_model_pair(values)
     if model is None:
-        if _grid and _grid.get('simline_only'):
+        if state._grid and state._grid.get('simline_only'):
             bad = placeholder_fig('Depth profiles require an HDF5 grid directory', theme=theme)
-        elif _grid and _grid.get('chem_only'):
+        elif state._grid and state._grid.get('chem_only'):
             bad = placeholder_fig('Depth profiles require an HDF5 model grid', theme=theme)
-        elif not _grid:
+        elif not state._grid:
             bad = placeholder_fig(theme=theme)
         else:
             bad = placeholder_fig('No model file for this parameter combination', theme=theme)
@@ -10013,11 +4344,11 @@ def make_thermal_plots(values, xvar, xscale, yscale, theme='light',
     x_min = _parse_x_min(x_min)
     model, overlay = _load_model_pair(values)
     if model is None:
-        if _grid and _grid.get('simline_only'):
+        if state._grid and state._grid.get('simline_only'):
             bad = placeholder_fig('Heating/cooling profiles require an HDF5 grid directory', theme=theme)
-        elif _grid and _grid.get('chem_only'):
+        elif state._grid and state._grid.get('chem_only'):
             bad = placeholder_fig('Heating/cooling profiles require an HDF5 model grid', theme=theme)
-        elif not _grid:
+        elif not state._grid:
             bad = placeholder_fig(theme=theme)
         else:
             bad = placeholder_fig('No model file for this parameter combination', theme=theme)
@@ -12377,7 +6708,7 @@ _G3D_AXES = ('density', 'fuv', 'crir')   # used when all three vary (and before 
 def _g3d_axes():
     """Axes of the 3-D views: n_H, χ, ζ when all vary, else the grid's varying axes."""
     try:
-        return gn.resolve_fit_axes(_grid['axis_tokens']) if _grid else _G3D_AXES
+        return gn.resolve_fit_axes(state._grid['axis_tokens']) if state._grid else _G3D_AXES
     except ValueError:
         return _G3D_AXES
 
@@ -12471,7 +6802,7 @@ def _grid_3d_layout():
 def _g3d_axis(key):
     """Plot coordinates (log10) and label for one 3-D axis."""
     pdef = _param_def(key)
-    toks = list(_grid['axis_tokens'][key])
+    toks = list(state._grid['axis_tokens'][key])
     phys = np.array([_physical_param_value(key, t) for t in toks], dtype=float)
     coords = _axis_plot_coords(phys, pdef)
     order = np.argsort(coords)
@@ -12483,7 +6814,7 @@ def _g3d_front_depths(slice_key, slice_idx, slider_values, fronts, levels, want_
     xk, yk = [k for k in _g3d_axes() if k != slice_key]
     xt, x, xl = _g3d_axis(xk)
     yt, y, yl = _g3d_axis(yk)
-    stoks = list(_grid['axis_tokens'][slice_key])
+    stoks = list(state._grid['axis_tokens'][slice_key])
     s_tok = stoks[min(max(int(slice_idx or 0), 0), len(stoks) - 1)]
     base = _token_list_from_sliders(slider_values)
     base[_PARAM_IDX[slice_key]] = s_tok
@@ -12494,7 +6825,7 @@ def _g3d_front_depths(slice_key, slice_idx, slider_values, fronts, levels, want_
         toks = list(base)
         toks[_PARAM_IDX[xk]] = xtok
         toks[_PARAM_IDX[yk]] = ytok
-        return _grid['files'].get(tuple(toks))
+        return state._grid['files'].get(tuple(toks))
 
     preload_models(_cell_path(a, b) for a in xt for b in yt)
     for ix, xtok in enumerate(xt):
@@ -12506,7 +6837,7 @@ def _g3d_front_depths(slice_key, slice_idx, slider_values, fronts, levels, want_
             av = np.asarray(model['av'], dtype=float)
             if av.size:
                 centre[iy, ix] = np.nanmax(av)
-            fr = tf.front_fractions(model['rel'], _grid['species_idx'])
+            fr = tf.front_fractions(model['rel'], state._grid['species_idx'])
             for k in fronts:
                 if k in fr:
                     depth[k][iy, ix] = tf.front_depth(av, fr[k], levels[k],
@@ -12529,7 +6860,7 @@ def _g3d_regime_cube(slider_values, fronts):
         toks = list(base)
         for key, (atoks, _, _), i in zip(keys3, axes, ijk):
             toks[_PARAM_IDX[key]] = atoks[i]
-        path = _grid['files'].get(tuple(toks))
+        path = state._grid['files'].get(tuple(toks))
         if not path:
             continue
         cols = {sp: get_grid_scalar(path, f'cdens:{sp}') for sp in tf.FRONT_SPECIES}
@@ -14767,7 +9098,7 @@ def _contour_quantity_options(species):
 
 def _contour_cdens_options(species):
     return [{'label': f'N({s})', 'value': f'cdens:{s}'}
-            for s in species if tot_col_dens_hdf5_key(s) in _field_map]
+            for s in species if tot_col_dens_hdf5_key(s) in state._field_map]
 
 
 def _combined_contour_quantities(abund, cdens):
@@ -14943,11 +9274,11 @@ def _extra_panel_slice_idx(ident, seed_by_plane, saved):
 
 def _extra_slice_slider_props(plane_id, value=None):
     plane = _plane_by_slot(plane_id)
-    if not _grid or not plane.get('active') or not plane.get('slice'):
+    if not state._grid or not plane.get('active') or not plane.get('slice'):
         return dict(min=0, max=1, step=1, value=0, marks={},
                     tooltip={'placement': 'top', 'always_visible': False})
     sdef = _param_def(plane['slice'])
-    tokens = _grid['axis_tokens'][plane['slice']]
+    tokens = state._grid['axis_tokens'][plane['slice']]
     n = len(tokens)
     vmax = max(n - 1, 0)
     try:
@@ -14957,7 +9288,7 @@ def _extra_slice_slider_props(plane_id, value=None):
     ival = min(max(ival, 0), vmax)
     return dict(
         min=0, max=vmax, step=1, value=ival,
-        marks=build_marks(sdef, _grid['axis_tokens']),
+        marks=build_marks(sdef, state._grid['axis_tokens']),
         tooltip={'placement': 'top', 'always_visible': False},
     )
 
@@ -15046,7 +9377,7 @@ def _grid_contour_extra_figures(idents, zscale, shift_dir, shift_rtol,
     theme = _parse_plot_theme(plot_theme)
     if not idents:
         return []
-    if not _grid:
+    if not state._grid:
         return [placeholder_fig('Load a grid directory', theme=theme)] * len(idents)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -15071,7 +9402,7 @@ def _grid_contour_extra_figures(idents, zscale, shift_dir, shift_rtol,
         grids = build_slice_grids_for_quantities(
             plane, slice_token, qtys, interp_config=icfg)
         ov_grids = {}
-        if _overlay:
+        if state._overlay:
             ov_grids = build_slice_grids_for_quantities(
                 plane, slice_token, qtys, interp_config=icfg, overlay=True)
         for i, ident in items:
@@ -15095,7 +9426,7 @@ def fig_ice_composition(plane, slice_idx, theme):
     """
     if not plane.get('active'):
         return None
-    ices = ic.ice_species(_grid.get('species', []))
+    ices = ic.ice_species(state._grid.get('species', []))
     token = _slice_token_from_index(plane, slice_idx)
     grids = build_slice_grids_for_quantities(plane, token, [f'species:{s}' for s in ices])
     if not grids or any(g is None for g in grids.values()):
@@ -15172,7 +9503,7 @@ def _int_contour_extra_figures(idents, idef, zscale, shift_dir, shift_rtol,
     theme = _parse_plot_theme(plot_theme)
     if not idents:
         return []
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         p = placeholder_fig('Load grids and line intensities', theme=theme)
         return [p] * len(idents)
     colorscale = _parse_grid_colorscale(grid_colorscale)
@@ -15211,7 +9542,7 @@ def _grid_ratio_figures(idents, zscale, shift_dir, shift_rtol,
     theme = _parse_plot_theme(plot_theme)
     if not idents:
         return []
-    if not _grid:
+    if not state._grid:
         return [placeholder_fig('Load a grid directory', theme=theme)] * len(idents)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -15240,7 +9571,7 @@ def _grid_ratio_figures(idents, zscale, shift_dir, shift_rtol,
         grids = build_slice_grids_for_quantities(
             plane, slice_token, qtys, interp_config=icfg)
         ov_grids = {}
-        if _overlay:
+        if state._overlay:
             ov_grids = build_slice_grids_for_quantities(
                 plane, slice_token, qtys, interp_config=icfg, overlay=True)
         for i, ident in items:
@@ -15268,7 +9599,7 @@ def _int_ratio_figures(idents, idef, zscale, shift_dir, shift_rtol,
     theme = _parse_plot_theme(plot_theme)
     if not idents:
         return []
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         p = placeholder_fig('Load grids and line intensities', theme=theme)
         return [p] * len(idents)
     colorscale = _parse_grid_colorscale(grid_colorscale)
@@ -15304,7 +9635,7 @@ def _int_ratio_figures(idents, idef, zscale, shift_dir, shift_rtol,
                 plane, _slice_token_from_index(plane, sl_idx),
                 sp, idef or SIMLINE_DEFAULT_IDEF, tidx,
                 interp_config=icfg, slider_values=slider_values)
-            if _simline_overlay:
+            if state._simline_overlay:
                 ov_line_grids[key] = build_intensity_slice_grid(
                     plane, _slice_token_from_index(plane, sl_idx),
                     sp, idef or SIMLINE_DEFAULT_IDEF, tidx, overlay=True,
@@ -15439,8 +9770,8 @@ def _empty_grid_sync(loaded=False):
 
 def _grid_sync_from_axis_tokens(axis_tokens):
     slider_cfg, slice_cfg, _ = _ui_slider_config(axis_tokens)
-    species = _grid.get('species', [])
-    species_idx = _grid.get('species_idx', {})
+    species = state._grid.get('species', [])
+    species_idx = state._grid.get('species_idx', {})
     sp_opts, defaults, cq_opts, cq_val, cd_opts, cd_val, ie_cq_opts, ie_cq_val = _species_dropdown_cfg(
         species, species_idx)
     return ([True] + slider_cfg + _interleave_slice_tab_cfgs(slice_cfg)
@@ -15525,7 +9856,7 @@ def handle_load(n_clicks, n_clear, directory, recursive, simline_state,
     if dash.callback_context.triggered_id == 'btn-clear-grid':
         clear_main_grid()
         simline_ui = [dash.no_update] * 12
-        if _simline.get('from_hdf5'):
+        if state._simline.get('from_hdf5'):
             # Intensities read from the cleared HDF5 files go with it.
             clear_simline()
             simline_ui = ([(simline_state or 0) + 1]
@@ -15536,8 +9867,9 @@ def handle_load(n_clicks, n_clear, directory, recursive, simline_state,
         # A standalone chemistry or line grid still defines the sliders.
         if bootstrap_grid_from_chem() or bootstrap_grid_from_simline():
             msg += '  Parameter axes now come from the loaded chemistry / line grid.'
-            slider_cfg, slice_cfg, _ = _ui_slider_config(_grid['axis_tokens'])
-            dropdowns = list(_species_dropdown_cfg(_grid['species'], _grid['species_idx']))
+            slider_cfg, slice_cfg, _ = _ui_slider_config(state._grid['axis_tokens'])
+            dropdowns = list(_species_dropdown_cfg(state._grid['species'],
+                                                   state._grid['species_idx']))
             return ([html.Span(msg, style={'color': 'var(--text-muted)'}), True]
                     + slider_cfg + slice_cfg * 6 + dropdowns + simline_ui)
         return ([html.Span(msg, style={'color': 'var(--text-muted)'}), False]
@@ -15563,13 +9895,14 @@ def handle_load(n_clicks, n_clear, directory, recursive, simline_state,
 
     note = _scan_status_note(grid.get('n_from_hdf5', 0), grid.get('n_skipped', 0))
     cfg_note = ''
-    if _model_config_summary and not _model_config_summary.get('error'):
-        cfg_note = f'   \u2014   {_model_config_summary["n_configs"]} JSON configs'
+    if state._model_config_summary and not state._model_config_summary.get('error'):
+        cfg_note = f'   \u2014   {state._model_config_summary["n_configs"]} JSON configs'
     int_note = ''
-    if _simline.get('from_hdf5'):
-        int_note = f'   \u2014   intensities for {len(_simline["species"])} species from HDF5'
-        if _simline.get('angles'):
-            int_note += f' (viewing angles {", ".join(_simline["angles"])}\u00B0)'
+    if state._simline.get('from_hdf5'):
+        int_note = (f'   \u2014   intensities for {len(state._simline["species"])} '
+                    'species from HDF5')
+        if state._simline.get('angles'):
+            int_note += f' (viewing angles {", ".join(state._simline["angles"])}\u00B0)'
     status = html.Span([
         html.Span('Loaded', className='status-chip ok'),
         html.Code(grid['directory'], style={'marginLeft': '8px'}),
@@ -15578,9 +9911,9 @@ def handle_load(n_clicks, n_clear, directory, recursive, simline_state,
                   style={'marginLeft': '10px'}),
     ])
 
-    if _simline.get('from_hdf5'):
+    if state._simline.get('from_hdf5'):
         simline_ui = [(simline_state or 0) + 1] + _simline_species_ui(
-            _simline['species'], cur_species, cur_ie_species, cur_sp_species)
+            state._simline['species'], cur_species, cur_ie_species, cur_sp_species)
         simline_ui += _hdf5_angle_ui()
     else:
         simline_ui = [dash.no_update] * 12
@@ -15667,7 +10000,7 @@ def apply_plot_theme(theme, loaded, _simline_state):
         'padding': '12px 16px', 'marginTop': '4px',
         'color': t['font'],
     }
-    if loaded and _grid and _grid.get('simline_only'):
+    if loaded and state._grid and state._grid.get('simline_only'):
         axis = {'display': 'none'}
     else:
         axis = {
@@ -15699,10 +10032,10 @@ _slider_value_inputs = [Input(f'slider-{d}', 'value') for d in range(N_PARAMS)]
     _slider_value_inputs,
 )
 def update_model_setup_panel(loaded, *slider_values):
-    if not loaded or not _grid:
+    if not loaded or not state._grid:
         return mc.build_model_setup_panel(None)
     tokens = _tokens_from_values(list(slider_values))
-    return mc.build_model_setup_panel(_model_config_summary, tokens)
+    return mc.build_model_setup_panel(state._model_config_summary, tokens)
 
 
 @app.callback(
@@ -15710,21 +10043,21 @@ def update_model_setup_panel(loaded, *slider_values):
     _slider_value_inputs,
 )
 def update_labels(*values):
-    if not _grid:
+    if not state._grid:
         return [''] * N_PARAMS + ['']
 
     labels = []
     info = []
     filepath = current_file(values) if _grid_has_hdf5() else None
-    chem_path = chem_file(values) if _chem and not filepath else None
+    chem_path = chem_file(values) if state._chem and not filepath else None
     phys = {}
     if filepath:
-        phys = (_grid.get('phys_by_path') or {}).get(filepath) or {}
+        phys = (state._grid.get('phys_by_path') or {}).get(filepath) or {}
     elif chem_path:
-        phys = ((_chem.get('phys_by_path') or {}).get(chem_path)
-                or (_grid.get('phys_by_path') or {}).get(chem_path) or {})
+        phys = ((state._chem.get('phys_by_path') or {}).get(chem_path)
+                or (state._grid.get('phys_by_path') or {}).get(chem_path) or {})
     for d, p in enumerate(PARAM_DEFS):
-        tokens = _grid['axis_tokens'][p['key']]
+        tokens = state._grid['axis_tokens'][p['key']]
         try:
             tok = tokens[int(values[d])]
         except (IndexError, TypeError, ValueError):
@@ -15755,14 +10088,14 @@ def update_labels(*values):
 
     if filepath:
         fname = os.path.basename(filepath)
-    elif _grid.get('simline_only'):
+    elif state._grid.get('simline_only'):
         tok = _tokens_from_values(values)
         spath = _simline_sample_path(tok)
         if spath:
             fname = f'{os.path.basename(spath)}  (line intensities only — no HDF5)'
         else:
             fname = 'Line-intensity model point (no HDF5)'
-    elif _grid.get('chem_only'):
+    elif state._grid.get('chem_only'):
         tok = _tokens_from_values(values)
         cpath = _chem_sample_path(tok)
         if cpath:
@@ -15777,10 +10110,10 @@ def update_labels(*values):
 
 def _slice_axis_ui(plane, idx):
     """Return fixed-axis label, value label, and value style for one slice slot."""
-    if not _grid or not plane.get('active') or not plane.get('slice'):
+    if not state._grid or not plane.get('active') or not plane.get('slice'):
         return '', '', {'display': 'none'}
     sdef = _param_def(plane['slice'])
-    tokens = _grid['axis_tokens'][plane['slice']]
+    tokens = state._grid['axis_tokens'][plane['slice']]
     varies = len(tokens) > 1
     try:
         tok = tokens[int(idx)]
@@ -15835,7 +10168,7 @@ _int_spag_slice_value_style_outputs = [
 def _update_slice_label_bundle(slice_indices):
     """Shared label/fixed-label/style bundle for one set of slice sliders."""
     n = len(SLICE_PLANES)
-    if not _grid:
+    if not state._grid:
         empty = [''] * n
         hide = {'display': 'none'}
         return empty + empty + [hide] * n
@@ -15889,7 +10222,7 @@ def _slice_panel_row_style(active, full_width=False):
 )
 def update_slice_panels_layout(_overlay_state, _loaded, _simline_state):
     """Side-by-side equal-size panels without overlay; hide unused slice slots."""
-    if _overlay:
+    if state._overlay:
         wrap = _SLICE_PANELS_COL_STYLE
         full = True
     else:
@@ -15916,7 +10249,7 @@ def update_slice_panels_layout(_overlay_state, _loaded, _simline_state):
     Input('simline-state', 'data'),
 )
 def update_int_slice_panels_layout(_simline_overlay_state, _loaded, _simline_state):
-    if _simline_overlay:
+    if state._simline_overlay:
         wrap = _SLICE_PANELS_COL_STYLE
         full = True
     else:
@@ -15999,9 +10332,9 @@ def update_int_spag_panels_layout(_loaded, _simline_state):
     Input('simline-state', 'data'),
 )
 def update_grid_rgb_species(_loaded, _simline_state):
-    if not _grid or not _grid_has_hdf5():
+    if not state._grid or not _grid_has_hdf5():
         return ([],) * 3 + (None,) * 3 + ([], [])
-    species = list(_grid.get('species') or [])
+    species = list(state._grid.get('species') or [])
     opts = [{'label': s, 'value': s} for s in species]
     defaults = _default_rgb_grid_species(species)
     extra = [k for k in (sp if sp in species else rgb_phase.exact_base_key(sp, species)
@@ -16016,7 +10349,7 @@ def update_grid_rgb_species(_loaded, _simline_state):
     Input('int-idef', 'value'),
 )
 def update_int_rgb_lines(_simline_state, idef):
-    if not _simline:
+    if not state._simline:
         return ([],) * 3 + (None,) * 3
     opts = _simline_line_key_options(idef or SIMLINE_DEFAULT_IDEF)
     defaults = _default_rgb_line_keys(idef or SIMLINE_DEFAULT_IDEF)
@@ -16029,7 +10362,7 @@ def update_int_rgb_lines(_simline_state, idef):
     Input('int-idef', 'value'),
 )
 def update_spaghetti_line_options(_simline_state, idef):
-    if not _simline:
+    if not state._simline:
         return []
     return _simline_line_key_options(idef or SIMLINE_DEFAULT_IDEF)
 
@@ -16047,7 +10380,7 @@ def seed_spaghetti_contours_from_lines(selected, current_text):
         raise PreventUpdate
     current = current_text or ''
     available = gf.list_simline_line_keys(
-        _simline, SIMLINE_DEFAULT_IDEF) if _simline else []
+        state._simline, SIMLINE_DEFAULT_IDEF) if state._simline else []
     # Re-parse with whatever keys we can; idef-specific keys come from dropdown.
     existing = {
         e['name'] for e in _parse_spaghetti_contour_spec(current, available_keys=None)
@@ -16095,7 +10428,7 @@ def update_contour_plots(abund, cdens, zscale, _overlay_state, shift_dir, shift_
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     quantity = _combined_contour_quantities(abund, cdens)
-    if not _grid or not quantity:
+    if not state._grid or not quantity:
         p = placeholder_fig('Load a grid and pick a quantity', theme=theme)
         return (p,) * len(SLICE_PLANES)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -16171,7 +10504,7 @@ def build_grid_contour_extra_rows(abund, cdens, _overlay_state, _loaded, _simlin
     extras = _combined_contour_quantities(abund, cdens)[1:]
     if not extras:
         return []
-    full_width = bool(_overlay)
+    full_width = bool(state._overlay)
     plane_ids = _active_slice_plane_ids()
     seed = _slice_seed_by_plane(slice_indices)
     rows = []
@@ -16216,7 +10549,7 @@ def _slice_fits_auto(qty, plane, slice_token, interp_config, grid):
     else:
         modeltyp = str(qty)
     mass = None
-    if 'mass' not in (xdef['key'], ydef['key']) and _grid['axis_tokens'].get('mass'):
+    if 'mass' not in (xdef['key'], ydef['key']) and state._grid['axis_tokens'].get('mass'):
         m_tok = slice_token if sdef['key'] == 'mass' else _middle_token('mass')
         mass = float(_physical_param_value('mass', m_tok))
     finite = np.asarray(Z, dtype=float)[np.isfinite(Z)]
@@ -16236,7 +10569,7 @@ def _slice_fits_auto(qty, plane, slice_token, interp_config, grid):
         'SLICEVAL': float(_physical_param_value(sdef['key'], slice_token)),
         'SLICEUNT': sdef['unit'],
         'INTERP': f'{method} in {space} space',
-        'GRIDDIR': _grid.get('directory', ''),
+        'GRIDDIR': state._grid.get('directory', ''),
     }
     auto.update(gf.slice_axis_cards(
         x, y, x_name=xdef['name'], y_name=ydef['name'], x_unit=xdef['unit'],
@@ -16250,7 +10583,7 @@ def grid_fits_header_rows(previous=None):
     ``default`` = grid-config value (cfg cards shared by every model) or the
     marker for per-slice cards; a value the user already typed is kept by key.
     """
-    summary = _model_config_summary or {}
+    summary = state._model_config_summary or {}
     flat = next(iter((summary.get('flats') or {}).values()), None)
     varying = [v.get('path') for v in summary.get('varying') or ()]
     cfg = gf.config_header_defaults(flat, varying)
@@ -16292,7 +10625,7 @@ def export_grid_slices_fits(out_dir, quantities, slice_indices, extra_slices, in
                 token = _slice_token_from_index(plane, seed.get(plane['id'], 0))
                 grid = build_slice_grid(plane, token, qty, interp_config=interp_config)
                 ov = (build_overlay_slice_grid(plane, token, qty, interp_config=interp_config)
-                      if _overlay else None)
+                      if state._overlay else None)
             else:
                 ident = {'qty': qty, 'plane': plane['id']}
                 token = _slice_token_from_index(
@@ -16301,7 +10634,7 @@ def export_grid_slices_fits(out_dir, quantities, slice_indices, extra_slices, in
                     plane, token, [qty], interp_config=interp_config)[qty]
                 ov = (build_slice_grids_for_quantities(
                     plane, token, [qty], interp_config=interp_config, overlay=True)[qty]
-                      if _overlay else None)
+                      if state._overlay else None)
             if grid is None or not np.any(np.isfinite(grid[2])):
                 continue  # the panel shows "No model points" too
             x, y, Z, xdef, ydef = grid
@@ -16337,7 +10670,7 @@ def export_grid_slices_fits(out_dir, quantities, slice_indices, extra_slices, in
 def export_grid_fits(_n, out_dir, abund, cdens, interp_ny, interp_nx, interp_x_lim,
                      interp_y_lim, interp_method, interp_clip, *rest):
     """Grids → Maps: write the displayed slice maps to FITS files."""
-    if not _grid:
+    if not state._grid:
         return 'Load a grid first.'
     quantities = _combined_contour_quantities(abund, cdens)
     if not quantities:
@@ -16376,8 +10709,8 @@ def fill_grid_fits_header(_loaded, _n_add, rows):
 
 
 def _has_ice_grid():
-    return bool(_grid and _grid.get('has_hdf5')
-                and ic.ice_species(_grid.get('species', [])))
+    return bool(state._grid and state._grid.get('has_hdf5')
+                and ic.ice_species(state._grid.get('species', [])))
 
 
 @app.callback(
@@ -16387,7 +10720,7 @@ def _has_ice_grid():
 )
 def ice_tab_visibility(_loaded):
     """Show one Ices block per active slice plane (grids with J species only)."""
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         hint = 'Load a grid directory.'
     elif not _has_ice_grid():
         hint = 'This grid has no ice (J-prefixed) species.'
@@ -16536,7 +10869,7 @@ def build_grid_ratio_rows(pairs, _overlay_state, _loaded, _simline_state,
     n_planes = len(SLICE_PLANES)
     slice_indices = list(rest[:n_planes])
     saved = _saved_extra_slices(rest[n_planes], rest[n_planes + 1] if len(rest) > n_planes + 1 else [])
-    full_width = bool(_overlay)
+    full_width = bool(state._overlay)
     plane_ids = _active_slice_plane_ids()
     seed = _slice_seed_by_plane(slice_indices)
     rows = []
@@ -16626,7 +10959,7 @@ def update_grid_rgb_plots(sp0, sp1, sp2, cf0, cf1, cf2, transitions, extra,
                           interp_method, interp_clip, plot_theme, _loaded,
                           *slice_indices):
     theme = _parse_plot_theme(plot_theme)
-    if not _grid or not _grid_has_hdf5():
+    if not state._grid or not _grid_has_hdf5():
         p = placeholder_fig('Load an HDF5 grid for abundance RGB maps', theme=theme)
         return (p,) * len(SLICE_PLANES)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -16657,7 +10990,7 @@ def handle_overlay(n_load, n_clear, directory, recursive, state):
         clear_overlay()
         return (html.Span('Overlay cleared.', style={'color': 'var(--text-muted)'}), state + 1)
 
-    if not _grid:
+    if not state._grid:
         return (html.Span('\u2717  Load a main grid first.',
                           style={'color': '#d62728', 'fontWeight': '600'}), state)
     try:
@@ -16694,7 +11027,7 @@ def handle_simline_overlay(n_load, n_clear, directory, recursive, state):
         clear_simline_overlay()
         return (html.Span('Overlay line intensities cleared.', style={'color': 'var(--text-muted)'}), state + 1)
 
-    if not _simline:
+    if not state._simline:
         return (html.Span('\u2717  Load the main line intensities first.',
                           style={'color': '#d62728', 'fontWeight': '600'}), state)
 
@@ -16733,7 +11066,7 @@ def handle_chem_overlay(n_load, n_clear, directory, recursive, state):
         return (html.Span('Overlay chemistry cleared.', style={'color': 'var(--text-muted)'}),
                 state + 1)
 
-    if not _chem:
+    if not state._chem:
         return (html.Span('\u2717  Load a main chemistry grid first.',
                           style={'color': '#d62728', 'fontWeight': '600'}),
                 state)
@@ -16775,7 +11108,7 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
     no_grid_sync = [dash.no_update] * _N_GRID_SYNC
 
     if trigger.startswith('btn-clear-chem'):
-        was_chem_only = bool(_grid and _grid.get('chem_only'))
+        was_chem_only = bool(state._grid and state._grid.get('chem_only'))
         clear_chem()
         clear_chem_only_grid()
         grid_sync = _empty_grid_sync(loaded=False) if was_chem_only else no_grid_sync
@@ -16803,18 +11136,18 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
     mode_note = ''
     if bootstrapped:
         cube = ' \u00D7 '.join(
-            f'{len(_grid["axis_tokens"][p["key"]])} {p["name"].split()[0]}'
-            for p in PARAM_DEFS if len(_grid['axis_tokens'][p['key']]) > 1
+            f'{len(state._grid["axis_tokens"][p["key"]])} {p["name"].split()[0]}'
+            for p in PARAM_DEFS if len(state._grid['axis_tokens'][p['key']]) > 1
         ) or 'single model'
         mode_note = f'   \u2014   grid from filenames: {cube}  (chemistry-only mode)'
     elif _grid_has_hdf5():
         mode_note = '   \u2014   using loaded HDF5 grid axes'
-    elif _grid and _grid.get('simline_only'):
+    elif state._grid and state._grid.get('simline_only'):
         mode_note = '   \u2014   using line-intensity grid axes'
-    elif _chem and not bootstrapped and not _grid_has_hdf5():
+    elif state._chem and not bootstrapped and not _grid_has_hdf5():
         mode_note = ('   \u2014   chemistry loaded (clear line intensities or load HDF5 '
                      'for chemistry-only navigation)')
-    grid_sync = (_grid_sync_from_axis_tokens(_grid['axis_tokens']) if bootstrapped
+    grid_sync = (_grid_sync_from_axis_tokens(state._grid['axis_tokens']) if bootstrapped
                  else no_grid_sync)
     status = html.Span([
         html.Span('\u2713  Chemistry ', style={'color': '#2ca02c', 'fontWeight': '700'}),
@@ -16827,12 +11160,12 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
 
 def _hdf5_angle_ui():
     """[angle options, angle value, wrap style, int-idef, ie-int-idef] for HDF5 intensities."""
-    angles = _simline.get('angles') or ()
+    angles = state._simline.get('angles') or ()
     hidden = {'display': 'none', 'minWidth': '160px', 'marginRight': '12px'}
     if not angles:
         return [[], None, hidden, dash.no_update, dash.no_update]
     opts = [{'label': f' {a}\u00B0', 'value': a} for a in angles]
-    return [opts, _simline['angle'], {**hidden, 'display': 'block'}, dash.no_update, dash.no_update]
+    return [opts, state._simline['angle'], {**hidden, 'display': 'block'}, dash.no_update, dash.no_update]
 
 
 @app.callback(
@@ -16843,14 +11176,13 @@ def _hdf5_angle_ui():
 )
 def handle_hdf5_angle(angle, state):
     """Switch the Meudon viewing angle used for HDF5 line intensities."""
-    global _hdf5_line_angle, _simline_overlay
-    if not angle or not _simline.get('angles') or angle == _simline.get('angle'):
+    if not angle or not state._simline.get('angles') or angle == state._simline.get('angle'):
         raise PreventUpdate
-    _hdf5_line_angle = angle
+    state._hdf5_line_angle = angle
     _load_hdf5_simline()
-    if _overlay and _simline_overlay.get('from_hdf5'):
-        _simline_overlay = scan_simline_hdf5(
-            _overlay['files'], _overlay['directory'], build_by_non_atten=True)
+    if state._overlay and state._simline_overlay.get('from_hdf5'):
+        state._simline_overlay = scan_simline_hdf5(
+            state._overlay['files'], state._overlay['directory'], build_by_non_atten=True)
     return (state or 0) + 1
 
 
@@ -16897,17 +11229,17 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
     no_grid_sync = [dash.no_update] * _N_GRID_SYNC
 
     if trigger.startswith('btn-clear-simline'):
-        was_simline_only = bool(_grid and _grid.get('simline_only'))
+        was_simline_only = bool(state._grid and state._grid.get('simline_only'))
         clear_simline()
         clear_simline_only_grid()
         grid_sync = _empty_grid_sync(loaded=False) if was_simline_only else no_grid_sync
         msg = 'Line intensities cleared.'
         if _grid_has_hdf5():
             _load_hdf5_simline()
-        if _simline:
+        if state._simline:
             msg += '  Using intensities from the loaded HDF5 grid.'
         return ([html.Span(msg, style={'color': 'var(--text-muted)'}), state + 1]
-                + _simline_species_ui(_simline.get('species', []),
+                + _simline_species_ui(state._simline.get('species', []),
                                       cur_species, cur_ie_species, cur_sp_species)
                 + grid_sync)
 
@@ -16929,13 +11261,13 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
     mode_note = ''
     if bootstrapped:
         cube = ' \u00D7 '.join(
-            f'{len(_grid["axis_tokens"][p["key"]])} {p["name"].split()[0]}'
-            for p in PARAM_DEFS if len(_grid['axis_tokens'][p['key']]) > 1
+            f'{len(state._grid["axis_tokens"][p["key"]])} {p["name"].split()[0]}'
+            for p in PARAM_DEFS if len(state._grid['axis_tokens'][p['key']]) > 1
         ) or 'single model'
         mode_note = f'   \u2014   grid from filenames: {cube}  (line-intensity-only mode)'
     elif _grid_has_hdf5():
         mode_note = '   \u2014   using loaded HDF5 grid axes'
-    grid_sync = (_grid_sync_from_axis_tokens(_grid['axis_tokens']) if bootstrapped
+    grid_sync = (_grid_sync_from_axis_tokens(state._grid['axis_tokens']) if bootstrapped
                  else no_grid_sync)
     status = html.Span([
         html.Span('\u2713  Lines ', style={'color': '#9467bd', 'fontWeight': '700'}),
@@ -16957,7 +11289,7 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
 )
 def build_int_transition_rows(species, idef, _state, current):
     """One labelled transition dropdown (+ Add all) per selected species."""
-    if not _simline:
+    if not state._simline:
         return []
     idef = idef or SIMLINE_DEFAULT_IDEF
     current = set(_as_str_list(current))
@@ -17009,7 +11341,7 @@ def add_all_int_transitions(n_clicks, options):
     State('ie-int-transition', 'value'),
 )
 def update_ie_int_transition(ie_species, ie_idef, _state, cur_ie_trans):
-    if not _simline:
+    if not state._simline:
         return [], None
     ie_opts = _simline_transition_options(
         ie_species, ie_idef or SIMLINE_DEFAULT_IDEF) if ie_species else []
@@ -17033,7 +11365,7 @@ def update_sp_transition(*args_in):
     values = list(args_in[:N_PARAMS])
     species, quantity, _state = args_in[N_PARAMS:N_PARAMS + 3]
     cur_trans = args_in[-1]
-    if not _simline or not species:
+    if not state._simline or not species:
         return [], []
     tokens = _tokens_from_values(values)
     opts = _sp_transition_options(tokens, species, quantity=quantity or SIMLINE_DEFAULT_PV_QUANTITY)
@@ -17185,7 +11517,7 @@ def _cv_numeric_circle(cube, ra_arcsec, dec_arcsec, radius, unit, distance_pc):
     prevent_initial_call=True,
 )
 def sync_probe_dominance_species(_state, current):
-    grids = (_probe_results or {}).get('grids') or {}
+    grids = (state._probe_results or {}).get('grids') or {}
     species = [s for s in grids if '/' not in str(s)]
     kept = [s for s in _as_str_list(current) if s in grids]
     return [{'label': s, 'value': s} for s in grids], kept or species[:4]
@@ -17214,7 +11546,7 @@ _PR_DOM_COLS = [
 )
 def update_probe_dominance(species, slices_text, baseline, ratio, min_ab, smooth, plot_theme):
     theme = _parse_plot_theme(plot_theme)
-    grids = (_probe_results or {}).get('grids') or {}
+    grids = (state._probe_results or {}).get('grids') or {}
     species = [s for s in _as_str_list(species) if s in grids]
     if not grids or not species:
         return placeholder_fig('Compute a ranking, then pick species', theme=theme), ''
@@ -17247,7 +11579,7 @@ def update_probe_dominance(species, slices_text, baseline, ratio, min_ab, smooth
     prevent_initial_call=True,
 )
 def download_observer_table(_n_csv, _n_compact, _n_tex, d_grid):
-    tab = (((_atten_results or {}).get('workflow') or {}).get('observer') or {}).get(
+    tab = (((state._atten_results or {}).get('workflow') or {}).get('observer') or {}).get(
         d_grid or 'native')
     if tab is None or not len(tab):
         raise PreventUpdate
@@ -17657,7 +11989,7 @@ def update_int_spag_slice_labels(*args_in):
 
 
 def _ie_slice_token(plane, idx):
-    tokens = _grid['axis_tokens'][plane['slice']]
+    tokens = state._grid['axis_tokens'][plane['slice']]
     try:
         return tokens[int(idx)]
     except (IndexError, TypeError, ValueError):
@@ -17690,7 +12022,7 @@ def _ie_quantity_unit(quantity):
 def update_ie_slice_labels(*args_in):
     n = len(SLICE_PLANES)
     slice_indices = list(args_in[:n])
-    if not _grid:
+    if not state._grid:
         empty = [''] * n
         return empty + empty + empty
     labels, fixed_labels, titles = [], [], []
@@ -17762,8 +12094,8 @@ def update_ie_panels(*args_in):
     )
     zscale = flux_scale or 'log'
     err_metric = _parse_error_metric(error_metric)
-    show_abund = bool(_grid and quantity and _grid_has_hdf5())
-    show_int = bool(_grid and _simline and ie_species and ie_transition is not None)
+    show_abund = bool(state._grid and quantity and _grid_has_hdf5())
+    show_int = bool(state._grid and state._simline and ie_species and ie_transition is not None)
 
     abund_figs, int_figs = [], []
     abund_wrap, int_wrap = [], []
@@ -17887,7 +12219,8 @@ def update_intensity_contours(*args_in):
      plot_theme, grid_colorscale) = args_in[:n_fixed]
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
-    if not _grid or not _simline or not _as_str_list(species) or not _as_str_list(transition):
+    if (not state._grid or not state._simline or not _as_str_list(species)
+            or not _as_str_list(transition)):
         p = placeholder_fig('Load grids and line intensities', theme=theme)
         return (p,) * len(SLICE_PLANES)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -17959,7 +12292,7 @@ def build_int_contour_extra_rows(species, transition, idef, _state, _ov_state, _
     slider_values = list(rest[:n_sl])
     slice_indices = list(rest[n_sl:n_sl + n_planes])
     saved = _saved_extra_slices(rest[n_sl + n_planes], rest[n_sl + n_planes + 1])
-    full_width = bool(_simline_overlay)
+    full_width = bool(state._simline_overlay)
     plane_ids = _active_slice_plane_ids()
     seed = _slice_seed_by_plane(slice_indices)
     rows = []
@@ -18097,7 +12430,7 @@ def build_int_ratio_rows(pairs, _state, _ov_state, _loaded,
     slider_values = list(rest[:n_sl])
     slice_indices = list(rest[n_sl:n_sl + n_planes])
     saved = _saved_extra_slices(rest[n_sl + n_planes], rest[n_sl + n_planes + 1])
-    full_width = bool(_simline_overlay)
+    full_width = bool(state._simline_overlay)
     plane_ids = _active_slice_plane_ids()
     seed = _slice_seed_by_plane(slice_indices)
     rows = []
@@ -18199,7 +12532,7 @@ def update_spaghetti_plots(*args_in):
     theme = _parse_plot_theme(plot_theme)
     options = options or []
     n_planes = len(SLICE_PLANES)
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         p = placeholder_fig('Load grids and line intensities', theme=theme)
         return (p,) * n_planes + (p,) * n_planes + (
             _spaghetti_status_children(None, theme=theme),
@@ -18248,7 +12581,7 @@ def update_intensity_rgb_plots(*args_in):
      interp_ny, interp_nx, interp_x_lim, interp_y_lim,
      interp_method, interp_clip, plot_theme) = args_in[:n_fixed]
     theme = _parse_plot_theme(plot_theme)
-    if not _grid or not _simline:
+    if not state._grid or not state._simline:
         p = placeholder_fig('Load grids and line intensities', theme=theme)
         return (p,) * len(SLICE_PLANES)
     icfg = _interp_config(interp_ny, interp_nx, interp_x_lim, interp_y_lim,
@@ -18367,9 +12700,9 @@ def update_ir_spectrum(*args_in):
 )
 def populate_therm_crir_axes(_loaded, cur_x, cur_y):
     """Offer the grid parameters that vary in the loaded grid (fixed ones last)."""
-    if not _grid:
+    if not state._grid:
         return [], 'crir', [], 'density'
-    varying = _varying_param_keys(_grid['axis_tokens'])
+    varying = _varying_param_keys(state._grid['axis_tokens'])
     keys = ([k for k in _HC_AXES if k in varying]
             + [k for k in _HC_AXES if k not in varying])
     opts = [{'label': _param_def(k)['name'] + ('' if k in varying else ' (single value)'),
@@ -18390,11 +12723,11 @@ def populate_therm_crir_axes(_loaded, cur_x, cur_y):
     prevent_initial_call=True,
 )
 def populate_therm_crir_densities(_loaded, _subtab, y_key, current):
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return [], []
     y_key = y_key if y_key in _HC_AXES else 'density'
     y_def = _param_def(y_key)
-    toks = _grid['axis_tokens'].get(y_key, [])
+    toks = state._grid['axis_tokens'].get(y_key, [])
     dvals = sorted({round(float(np.log10(y_def['decode'](t))), 3) for t in toks})
     sym = _PLANE_AXIS_SHORT[y_key][1]
     opts = [{'label': f'log\u2081\u2080({sym}) = {v:.2f}', 'value': v} for v in dvals]
@@ -18415,7 +12748,8 @@ def populate_therm_crir_densities(_loaded, _subtab, y_key, current):
 )
 def populate_apdf_split(_loaded, current):
     """Split choices: the pooled grid axes (ζ by default when it varies)."""
-    axes3 = [k for k in _g3d_axes() if _grid and len(_grid['axis_tokens'].get(k, [])) > 1]
+    axes3 = [k for k in _g3d_axes()
+             if state._grid and len(state._grid['axis_tokens'].get(k, [])) > 1]
     opts = ([{'label': _param_def(k)['name'], 'value': k} for k in axes3]
             + [{'label': 'none', 'value': 'none'}])
     if current in axes3 or current == 'none':
@@ -18432,10 +12766,10 @@ def populate_apdf_split(_loaded, current):
     prevent_initial_call=True,
 )
 def populate_apdf_species(_loaded, _subtab, current):
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return [], []
-    species = _grid.get('species', [])
-    species_idx = _grid.get('species_idx', {})
+    species = state._grid.get('species', [])
+    species_idx = state._grid.get('species_idx', {})
     opts = [{'label': s, 'value': s} for s in species]
     kept = [s for s in _as_str_list(current) if s in species_idx]
     if kept:
@@ -18447,7 +12781,7 @@ def populate_apdf_species(_loaded, _subtab, current):
 
 def _trend_quantity_options(species):
     """Trends quantities: diagnostics, X, N and ⟨x⟩ = N/N_H for every species."""
-    cd = [sp for sp in species if tot_col_dens_hdf5_key(sp) in _field_map]
+    cd = [sp for sp in species if tot_col_dens_hdf5_key(sp) in state._field_map]
     opts = (_contour_quantity_options(species) + _contour_cdens_options(species)
             + [{'label': f'⟨x({sp})⟩ = N/N_H', 'value': f'colavg:{sp}'} for sp in cd])
     return [{**o, 'label': _option_text(o['label'])} for o in opts]
@@ -18463,11 +12797,11 @@ def _trend_quantity_options(species):
 )
 def populate_grid_trend(_loaded, cur_q, cur_x, cur_line):
     """Grids → Trends: quantity list and the grid axes that vary."""
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return [], None, [], cur_x, [], cur_line
-    opts = _trend_quantity_options(_grid.get('species', []))
+    opts = _trend_quantity_options(state._grid.get('species', []))
     values = [o['value'] for o in opts]
-    varying = _varying_param_keys(_grid['axis_tokens'])
+    varying = _varying_param_keys(state._grid['axis_tokens'])
     if not values or not varying:
         return opts, None, [], cur_x, [], cur_line
     q = cur_q if cur_q in values else next(
@@ -18526,7 +12860,7 @@ def _parse_lim(text):
     State('therm-regime-ch2', 'value'),
 )
 def update_regime_channels(_loaded, kind, ch1, ch2):
-    comps = _heat_components if kind == 'heat' else _cool_components
+    comps = state._heat_components if kind == 'heat' else state._cool_components
     labels = [lbl for lbl, _ in comps]
     if kind == 'heat':
         labels.append(_GAS_GRAIN_HEAT_LABEL)
@@ -18561,7 +12895,7 @@ def update_rate_regime_plot(*args_in):
     if subtab != 'thermal-crir':
         raise PreventUpdate
     theme = _parse_plot_theme(plot_theme)
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return placeholder_fig('The rate-regime map requires an HDF5 model grid', theme=theme)
     x_param, y_param = x_param or 'crir', y_param or 'density'
     if x_param == y_param:
@@ -18571,7 +12905,7 @@ def update_rate_regime_plot(*args_in):
     if not data:
         return placeholder_fig('No models for the current slider selection', theme=theme)
     data_att = _grid_heat_cool_dataframes(values, overlay=True, y_param=y_param,
-                                          x_param=x_param) if _overlay else None
+                                          x_param=x_param) if state._overlay else None
     y_label = _axis_label_contour(_param_def(y_param))
     return fig_rate_regime_boundary(data, ch1, ch2 or 'all', kind=kind or 'heat',
                                     data_atten=data_att, y_label=y_label,
@@ -18603,7 +12937,7 @@ def update_heatcool_crir_plots(*args_in):
      _subtab, _overlay_state, plot_theme) = args_in[N_PARAMS:]
     axes = dict(x_param=x_param or 'crir', y_param=y_param or 'density')
     theme = _parse_plot_theme(plot_theme)
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         ph = placeholder_fig('Grid-integrated heating/cooling requires an HDF5 model grid',
                              theme=theme)
         return ph, ph, ph
@@ -18638,7 +12972,7 @@ def update_heatcool_crir_plots(*args_in):
         top_n=int(top_n) if isinstance(top_n, (int, float)) and top_n > 0 else None)
     tn = int(top_n) if isinstance(top_n, (int, float)) and top_n > 0 else None
     datasets = [('Main grid', data)]
-    if _overlay:
+    if state._overlay:
         datasets.append(('Overlay (attenuated)',
                          _grid_heat_cool_dataframes(values, overlay=True, **axes)))
     f4 = fig_heat_cool_share_bars(datasets, dens, min_rate=mr, min_points=max(1, mp),
@@ -18674,10 +13008,10 @@ def update_grid_3d_slice_keys(_loaded, current):
 )
 def update_grid_3d_slice(key, mode, _loaded, current, wrap_style):
     style = {**(wrap_style or {}), 'display': 'none' if mode == 'regime' else 'flex'}
-    if not (_grid and _grid.get('axis_tokens') and key in _grid['axis_tokens']):
+    if not (state._grid and state._grid.get('axis_tokens') and key in state._grid['axis_tokens']):
         return 1, {}, 0, 'Slice value', style
     pdef = _param_def(key)
-    n = len(_grid['axis_tokens'][key])
+    n = len(state._grid['axis_tokens'][key])
     value = current if dash.ctx.triggered_id == 'grid-loaded' and current is not None else n // 2
     value = min(max(int(value), 0), max(n - 1, 0))
     unit = f' ({pdef["unit"]})' if pdef['unit'] else ''
@@ -18715,9 +13049,9 @@ def update_grid_3d(*args_in):
     theme = _parse_plot_theme(plot_theme)
     if subtab != 'grid-3d':
         return dash.no_update
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return placeholder_fig('3D fronts require an HDF5 model grid', theme=theme)
-    missing = [sp for sp in tf.FRONT_SPECIES if sp not in _grid['species_idx']]
+    missing = [sp for sp in tf.FRONT_SPECIES if sp not in state._grid['species_idx']]
     if missing:
         return placeholder_fig('Species missing from the network: ' + ', '.join(missing),
                                theme=theme)
@@ -18734,7 +13068,7 @@ def update_grid_3d(*args_in):
     dark = theme == 'dark'
     axes3 = _g3d_axes()
     if mode == 'regime':
-        if any(len(_grid['axis_tokens'][k]) < 2 for k in axes3):
+        if any(len(state._grid['axis_tokens'][k]) < 2 for k in axes3):
             return placeholder_fig('Parameter regimes need three parameters that vary '
                                    'in the grid', theme=theme)
         coords, cube, labels = _g3d_regime_cube(values, list(tf.FRONT_BY_KEY))
@@ -18748,13 +13082,13 @@ def update_grid_3d(*args_in):
                                   uirevision=f'g3d-regime|{theme}')
     slice_key = slice_key if slice_key in axes3 else axes3[-1]
     free = [k for k in axes3 if k != slice_key]
-    if any(len(_grid['axis_tokens'][k]) < 2 for k in free):
+    if any(len(state._grid['axis_tokens'][k]) < 2 for k in free):
         return placeholder_fig('Front depth needs at least two values on both free axes',
                                theme=theme)
     if mode == 'media':
         coords, cube, labels3 = _g3d_regime_cube(values, list(tf.FRONT_BY_KEY))
         ax = axes3.index(slice_key)
-        raw = list(_grid['axis_tokens'][slice_key])  # slider order
+        raw = list(state._grid['axis_tokens'][slice_key])  # slider order
         s_tok = raw[min(max(int(slice_idx or 0), 0), len(raw) - 1)]
         s_i = _g3d_axis(slice_key)[0].index(s_tok)    # cube (ascending) order
         xi, yi = [i for i in range(3) if i != ax]
@@ -18808,7 +13142,7 @@ def update_abundance_pdf(*args_in):
     (species, dens_choice, nbins, split, xvar, log_color, overplot_avg,
      _subtab, _loaded, plot_theme) = args_in[N_PARAMS:]
     theme = _parse_plot_theme(plot_theme)
-    if not (_grid and _grid.get('has_hdf5')):
+    if not (state._grid and state._grid.get('has_hdf5')):
         return [dcc.Graph(figure=placeholder_fig(
             'Abundance PDF requires an HDF5 model grid', theme=theme), config=_GRAPH_CFG)]
     selected = _as_str_list(species)
@@ -18907,8 +13241,8 @@ def populate_react_grid_axes(_chem_state, _loaded, cur_y, cur_x, cur_panels):
 
     ``_grid`` is the HDF5 grid, or the virtual one built from chemistry-only files.
     """
-    axis_tokens = (_grid or {}).get('axis_tokens')
-    if not _chem or not axis_tokens:
+    axis_tokens = (state._grid or {}).get('axis_tokens')
+    if not state._chem or not axis_tokens:
         return [], 'crir', [], 'density', [], []
     varying = _varying_param_keys(axis_tokens)
     keys = [k for k in _HC_AXES if k in varying] + [k for k in _HC_AXES if k not in varying]
@@ -18946,7 +13280,7 @@ def update_react_grid_share(*args_in):
     (species, top_n, x_param, y_param, panels, group, style, _state,
      plot_theme) = args_in[N_PARAMS:]
     theme = _parse_plot_theme(plot_theme)
-    if not _chem or not species:
+    if not state._chem or not species:
         return placeholder_fig('Load a chemistry grid and pick a species', theme=theme)
     x_param, y_param = x_param or 'crir', y_param or 'density'
     if x_param == y_param:
@@ -18977,13 +13311,13 @@ def update_react_grid_share(*args_in):
 )
 def populate_react_family(_chem_state, _loaded, cur_vary, cur_ctx):
     """Model family: varying grid parameters and context-panel species."""
-    axis_tokens = (_grid or {}).get('axis_tokens')
+    axis_tokens = (state._grid or {}).get('axis_tokens')
     varying = _varying_param_keys(axis_tokens) if axis_tokens else []
-    if not _chem or not varying:
+    if not state._chem or not varying:
         return [], None, [], 'fH2'
     opts = [{'label': _param_def(k)['name'], 'value': k} for k in varying]
     vary = cur_vary if cur_vary in varying else ('fuv' if 'fuv' in varying else varying[0])
-    species = _chem.get('species') or []
+    species = state._chem.get('species') or []
     ctx_opts = ([{'label': 'f_H2 = 2n(H2)/n_H', 'value': 'fH2'}]
                 + [{'label': f'x({sp})', 'value': sp} for sp in species])
     ctx = cur_ctx if cur_ctx == 'fH2' or cur_ctx in species else 'fH2'
@@ -19007,7 +13341,7 @@ def update_react_family(*args_in):
     values = list(args_in[:N_PARAMS])
     species, top_n, vary, mode, context, _state, plot_theme = args_in[N_PARAMS:]
     theme = _parse_plot_theme(plot_theme)
-    if not _chem or not species or not vary:
+    if not state._chem or not species or not vary:
         return placeholder_fig('Load a chemistry grid and pick a species', theme=theme)
     mode, context = mode or 'destruction', context or 'fH2'
     fam = _family_profiles(values, vary, species, mode,
@@ -19169,9 +13503,9 @@ def update_react_net_hidden_bar(hidden):
     Input('fit-idef', 'value'),
 )
 def update_fit_available_lines(_simline_state, idef):
-    if not _simline:
+    if not state._simline:
         return 'Load line intensities on the Load tab to see available line keys.', []
-    keys = gf.list_fit_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
+    keys = gf.list_fit_line_keys(state._simline, idef or SIMLINE_DEFAULT_IDEF)
     if not keys:
         return 'No transitions found for the selected intensity units.', []
     preview = ', '.join(keys[:12])
@@ -19330,11 +13664,11 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
     if not n_clicks:
         return (dash.no_update, dash.no_update, empty, empty, empty, empty, empty, kde_empty,
                 chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty) + no_bar
-    with _probe_job_lock:
-        if _fit_progress['running']:
+    with state._probe_job_lock:
+        if state._fit_progress['running']:
             return (html.Span('A map fit is already running…', className='kosma-muted'),
                     *(dash.no_update,) * 12, *no_bar)
-        _fit_progress.update(running=True, frac=0.0, message='Starting…', error=None)
+        state._fit_progress.update(running=True, frac=0.0, message='Starting…', error=None)
 
     opts = fit_options or []
     try:
@@ -19344,16 +13678,16 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
             fit_method=fit_mode or 'chi2',
         )
     except Exception as exc:
-        with _probe_job_lock:
-            _fit_progress['running'] = False
+        with state._probe_job_lock:
+            state._fit_progress['running'] = False
         err = html.Span(f'\u2717  {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
         return (err, (state or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
                 chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
                 True, {'display': 'none'}, dash.no_update, dash.no_update)
 
-    with _probe_job_lock:  # before drawing, so a figure error cannot block later fits
-        _fit_progress.update(running=False, frac=1.0, message='Done')
+    with state._probe_job_lock:  # before drawing, so a figure error cannot block later fits
+        state._fit_progress.update(running=False, frac=1.0, message='Done')
     # WCS from the reference observed FITS (stored on the result)
     try:
         figs = gf.fit_result_figures(
@@ -19428,7 +13762,7 @@ app.clientside_callback(
 )
 def poll_fit_progress(_n):
     """Redraw the Map fit progress bar while a fit runs."""
-    snap = _probe_snapshot(_fit_progress)
+    snap = _probe_snapshot(state._fit_progress)
     if not snap.get('running'):
         raise PreventUpdate
     pct = int(round(100.0 * float(snap.get('frac') or 0.0)))
@@ -19467,11 +13801,11 @@ def poll_fit_progress(_n):
 )
 def refresh_fit_figures_on_theme(plot_theme, grid_colorscale, _fit_state,
                                  ov_dist, ov_radii, ov_scale, ov_color):
-    if not _fit_results:
+    if not state._fit_results:
         return (dash.no_update,) * 20
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
-    figs = gf.fit_result_figures(_fit_results, theme=theme, colorscale=colorscale,
+    figs = gf.fit_result_figures(state._fit_results, theme=theme, colorscale=colorscale,
                                  overlay=_fit_map_overlay(ov_dist, ov_radii, ov_scale, ov_color))
     empty = placeholder_fig('Run a map fit', theme=theme)
     return (
@@ -19537,23 +13871,22 @@ def _fit_map_overlay(dist, radii_text, scale, color):
 )
 def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscale):
     """Re-run χ² analysis when the pixel row/col changes after a fit."""
-    global _fit_results
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     chi2_empty = placeholder_fig('Run a map fit with χ² analysis enabled', theme=theme)
-    if not _fit_results or not _fit_results.get('chi2_reanalysis'):
+    if not state._fit_results or not state._fit_results.get('chi2_reanalysis'):
         return (chi2_empty,) * 6
     if chi2_i is None or chi2_j is None:
-        figs = gf.chi2_analysis_figures(_fit_results, theme=theme, colorscale=colorscale)
+        figs = gf.chi2_analysis_figures(state._fit_results, theme=theme, colorscale=colorscale)
     else:
         try:
             pixel = (int(chi2_i), int(chi2_j))
         except (TypeError, ValueError):
-            figs = gf.chi2_analysis_figures(_fit_results, theme=theme, colorscale=colorscale)
+            figs = gf.chi2_analysis_figures(state._fit_results, theme=theme, colorscale=colorscale)
         else:
-            updated = gf.run_chi2_at_pixel(_fit_results, pixel)
+            updated = gf.run_chi2_at_pixel(state._fit_results, pixel)
             if updated:
-                _fit_results.update({
+                state._fit_results.update({
                     k: updated[k]
                     for k in (
                         'chi2_analysis', 'chi2_analysis_pixel', 'chi2_observed_values',
@@ -19562,7 +13895,7 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
                     if k in updated
                 })
             figs = gf.chi2_analysis_figures(
-                _fit_results, theme=theme, colorscale=colorscale, chi2_pixel=pixel,
+                state._fit_results, theme=theme, colorscale=colorscale, chi2_pixel=pixel,
             )
     return (
         _chi2_detail_figure(figs, 'chi2_pixel_map', 'No χ² map', theme=theme),
@@ -19572,8 +13905,8 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
         _chi2_detail_figure(figs, 'species_contours', 'No species contours at this pixel', theme=theme),
         gf.fig_posterior_marginals(
             gf.posterior_marginals_at_pixel(
-                _fit_results, _fit_results.get('chi2_analysis_pixel')),
-            _fit_results, theme=theme, colorscale=colorscale,
+                state._fit_results, state._fit_results.get('chi2_analysis_pixel')),
+            state._fit_results, theme=theme, colorscale=colorscale,
         ) or placeholder_fig('No posterior at this pixel (outside the map, no valid '
                              'data, or no model within the χ² cap)', theme=theme),
     )
@@ -19662,8 +13995,8 @@ def update_cr_atten_plot(profiles, active, x_axis, options, stop_rate, plot_them
 
 def _probe_available_tracers(quantity, idef):
     if quantity == 'intensity':
-        return gf.list_simline_line_keys(_simline, idef or SIMLINE_DEFAULT_IDEF)
-    return list((_grid or {}).get('species') or [])
+        return gf.list_simline_line_keys(state._simline, idef or SIMLINE_DEFAULT_IDEF)
+    return list((state._grid or {}).get('species') or [])
 
 
 def _probe_typical_tracers(names, quantity):
@@ -19827,20 +14160,20 @@ def handle_probe_ranking(n_clicks, quantity, tracers, include_ratios, idef,
                          interp_enable, interp_n, *slider_values):
     if not n_clicks:
         raise PreventUpdate
-    with _probe_job_lock:
-        if _probe_progress['running']:
+    with state._probe_job_lock:
+        if state._probe_progress['running']:
             return (
                 html.Span('Ranking already running…', className='kosma-muted'),
                 False,
                 {'display': 'block'},
-                {'width': f'{int(100 * _probe_progress["frac"])}%'},
-                _probe_progress['message'] or 'Working…',
+                {'width': f'{int(100 * state._probe_progress["frac"])}%'},
+                state._probe_progress['message'] or 'Working…',
                 True,
             )
-        _probe_progress['running'] = True
-        _probe_progress['frac'] = 0.0
-        _probe_progress['message'] = 'Starting…'
-        _probe_progress['error'] = None
+        state._probe_progress['running'] = True
+        state._probe_progress['frac'] = 0.0
+        state._probe_progress['message'] = 'Starting…'
+        state._probe_progress['error'] = None
     kwargs = dict(
         quantity=quantity,
         tracers=tracers,
@@ -19908,15 +14241,15 @@ def poll_probe_ranking_progress(_n, state):
     if snap.get('token') == snap.get('seen_token'):
         raise PreventUpdate
 
-    with _probe_job_lock:
-        _probe_progress['seen_token'] = snap['token']
+    with state._probe_job_lock:
+        state._probe_progress['seen_token'] = snap['token']
 
     if snap.get('error'):
         err = html.Span(f'\u2717  {snap["error"]}',
                         style={'color': '#d62728', 'fontWeight': '600'})
         return fill, label, wrap, True, err, (state or 0) + 1, False
 
-    ranking = (_probe_results or {}).get('ranking') or {}
+    ranking = (state._probe_results or {}).get('ranking') or {}
     status = _probe_ranked_status(ranking) if ranking else html.Span(
         'Ranking finished.', className='kosma-muted')
     return {'width': '100%'}, '100%  ·  Done', wrap, True, status, (state or 0) + 1, False
@@ -19954,7 +14287,7 @@ def sync_atten_tracers(_loaded, _sim_state, quantity, idef, _n_typ, _n_all, curr
         value = kept or _probe_typical_tracers(names, quantity)
     idef_style = {'display': 'block' if quantity == 'intensity' else 'none'}
     dens = []
-    if _grid:
+    if state._grid:
         for tok in _probe_axis_tokens('density'):
             v = _physical_param_value('density', tok)
             if v is not None and np.isfinite(v) and v > 0:
@@ -20004,12 +14337,13 @@ def handle_atten_impact(n_clicks, quantity, tracers, include_ratios, idef, mode,
                         interp_enable, interp_n, scan_dir, rtol, obs_limit, *slider_values):
     if not n_clicks:
         raise PreventUpdate
-    with _probe_job_lock:
-        if _atten_progress['running']:
+    with state._probe_job_lock:
+        if state._atten_progress['running']:
             return (html.Span('Already running…', className='kosma-muted'), False,
-                    {'display': 'block'}, {'width': f'{int(100 * _atten_progress["frac"])}%'},
-                    _atten_progress['message'] or 'Working…', True)
-        _atten_progress.update(running=True, frac=0.0, message='Starting…', error=None)
+                    {'display': 'block'},
+                    {'width': f'{int(100 * state._atten_progress["frac"])}%'},
+                    state._atten_progress['message'] or 'Working…', True)
+        state._atten_progress.update(running=True, frac=0.0, message='Starting…', error=None)
     kwargs = dict(
         quantity=quantity, tracers=tracers, include_ratios='on' in (include_ratios or []),
         slider_values=list(slider_values), idef=idef, mode=mode or 'single', density=density,
@@ -20037,7 +14371,7 @@ def handle_atten_impact(n_clicks, quantity, tracers, include_ratios, idef, mode,
     prevent_initial_call=True,
 )
 def poll_atten_impact_progress(_n, state):
-    snap = _probe_snapshot(_atten_progress)
+    snap = _probe_snapshot(state._atten_progress)
     pct = int(round(100.0 * float(snap.get('frac') or 0.0)))
     label = f'{pct}%  ·  {snap["message"]}' if snap.get('message') else f'{pct}%'
     wrap = {'display': 'block'}
@@ -20045,12 +14379,12 @@ def poll_atten_impact_progress(_n, state):
         return {'width': f'{pct}%'}, label, wrap, False, dash.no_update, dash.no_update, True
     if snap.get('token') == snap.get('seen_token'):
         raise PreventUpdate
-    with _probe_job_lock:
-        _atten_progress['seen_token'] = snap['token']
+    with state._probe_job_lock:
+        state._atten_progress['seen_token'] = snap['token']
     if snap.get('error'):
         err = html.Span(f'✗  {snap["error"]}', style={'color': '#d62728', 'fontWeight': '600'})
         return {'width': f'{pct}%'}, label, wrap, True, err, (state or 0) + 1, False
-    pixels = _atten_results.get('pixels')
+    pixels = state._atten_results.get('pixels')
     n_sp = pixels['species'].nunique() if pixels is not None else 0
     status = html.Span(f'Done — {n_sp} tracers, {len(pixels) if pixels is not None else 0} '
                        'cells. Thresholds below now apply instantly.', className='kosma-muted')
@@ -20225,12 +14559,12 @@ def render_atten_impact(_state, shift_edges, response_floor, min_error,
     def _result():
         return tuple(out[cid] for cid, _prop in _AI_RENDER_OUTPUTS)
 
-    pixels = (_atten_results or {}).get('pixels')
+    pixels = (state._atten_results or {}).get('pixels')
     if pixels is None:
         return _result()
 
     flags = filters or []
-    three_d = _atten_results.get('mode') == '3d'
+    three_d = state._atten_results.get('mode') == '3d'
     summary_kw = dict(
         shift_abs_edges=_ai_shift_edges(shift_edges),
         exclude_ice='ice' in flags, exclude_isotopologues='iso' in flags,
@@ -20253,8 +14587,8 @@ def render_atten_impact(_state, shift_edges, response_floor, min_error,
     except ValueError as exc:
         out['ai-notes'] = html.P(f'✗  {exc}', style={'color': '#d62728'})
         return _result()
-    _atten_results['workflow'] = wf
-    _atten_results['kw'] = (summary_kw, wf['response_kw'], reconcile_kw)
+    state._atten_results['workflow'] = wf
+    state._atten_results['kw'] = (summary_kw, wf['response_kw'], reconcile_kw)
 
     fmt = format_species_html
     summary, table = wf['summary'], wf['response']['table']
@@ -20262,12 +14596,12 @@ def render_atten_impact(_state, shift_edges, response_floor, min_error,
     where =(f'3-D: {pixels["i_n"].nunique()} density slices' if three_d
              else f'n_H = {pr.format_phys(float(pixels["n"].iloc[0]))} cm⁻³')
     notes = [f'{pixels["species"].nunique()} tracers · {len(pixels)} cells · {where} · scan '
-             f'{_atten_results.get("scan_direction")} · '
+             f'{state._atten_results.get("scan_direction")} · '
              f'{"isotopologues excluded" if "iso" in flags else "isotopologues included"}'
-             + ('' if _atten_results.get('interp') else ' · native models (no resampling)')]
-    if _atten_results.get('missing_overlay'):
+             + ('' if state._atten_results.get('interp') else ' · native models (no resampling)')]
+    if state._atten_results.get('missing_overlay'):
         notes.append('No attenuated models for: '
-                     + ', '.join(map(str, _atten_results['missing_overlay'][:12])) + '.')
+                     + ', '.join(map(str, state._atten_results['missing_overlay'][:12])) + '.')
     if three_d and 'f_att' not in pixels.columns:
         notes.append('No CR-attenuated mass fraction f_att: load the attenuated grid as HDF5 '
                      'overlay to mark environments where attenuation never switched on.')
@@ -20384,7 +14718,7 @@ def render_co_alpha(_n, idef, theme):
     idef = idef if idef in ('jtemp', 'jerg') else 'jtemp'
     lines = {j: [] for j in ac.CO_FREQ_GHZ}
     models = []
-    for (key, species, i), path in ((_simline or {}).get('files') or {}).items():
+    for (key, species, i), path in ((state._simline or {}).get('files') or {}).items():
         if species != 'CO' or i != idef:
             continue
         rows = read_smli_file(path)
@@ -20449,16 +14783,16 @@ def render_atten_3d(render_n, subtab, min_f_att, impact_metric, impact_top, impa
     def _result():
         return tuple(out[_key(cid, prop)] for cid, prop in _AI_RENDER_3D_OUTPUTS)
 
-    wf = (_atten_results or {}).get('workflow')
-    if not wf or _atten_results.get('mode') != '3d' or 'kw' not in _atten_results:
+    wf = (state._atten_results or {}).get('workflow')
+    if not wf or state._atten_results.get('mode') != '3d' or 'kw' not in state._atten_results:
         return _result()
     pixels, verdicts = wf['pixels'], wf['verdicts']
-    summary_kw, response_kw, reconcile_kw = _atten_results['kw']
+    summary_kw, response_kw, reconcile_kw = state._atten_results['kw']
     fmt = format_species_html
     f_att_min = _ai_val(min_f_att, 0.0)
     # Grading is the slow part: redo it only when the cells, thresholds or bins changed.
     key = (render_n, str(env_n), str(env_chi), str(env_zeta))
-    if (_atten_results.get('cache_3d') or (None,))[0] != key:
+    if (state._atten_results.get('cache_3d') or (None,))[0] != key:
         try:
             edges = {'n': ac.parse_axis_edges(env_n, pixels['n']),
                      'y': ac.parse_axis_edges(env_chi, pixels['y']),
@@ -20471,7 +14805,7 @@ def render_atten_3d(render_n, subtab, min_f_att, impact_metric, impact_top, impa
                                                      reconcile_kw)
         wf['env_edges'] = edges
         wf.pop('observer', None)
-        _atten_results['cache_3d'] = (key,)
+        state._atten_results['cache_3d'] = (key,)
     out['ai-3d-wrap'], out['ai-3d-hint'] = {'display': 'block'}, {'display': 'none'}
 
     env = wf.get('environments') or {}
@@ -20500,10 +14834,10 @@ def render_atten_3d(render_n, subtab, min_f_att, impact_metric, impact_top, impa
                              if p.strip()])
         d_grid = d_grid or 'native'
         obs_by_grid = wf.setdefault('observer', {})
-        if d_grid not in obs_by_grid and _atten_results.get('ref_cubes'):
+        if d_grid not in obs_by_grid and state._atten_results.get('ref_cubes'):
             # Without a separate native grid (resampling off) both choices are this one.
-            src = (d_grid == 'native' and _atten_results.get('native')) or {
-                'pixels': pixels, 'ref_cubes': _atten_results['ref_cubes']}
+            src = (d_grid == 'native' and state._atten_results.get('native')) or {
+                'pixels': pixels, 'ref_cubes': state._atten_results['ref_cubes']}
             graded = src['pixels'][src['pixels']['species'].isin(set(pixels['species']))]
             obs_by_grid[d_grid] = ac.observer_error_table(graded, src['ref_cubes'],
                                                           wf['env_edges'])
@@ -20536,7 +14870,7 @@ def render_atten_3d(render_n, subtab, min_f_att, impact_metric, impact_top, impa
         cond = scope.loc[scope['scope'] == 'conditional probe', 'species'].tolist() \
             if len(scope) else []
         out['ai-box-species.value'] = kept or (cond or box_species)[:3]
-        _atten_results['box_kw'] = dict(min_f_att=f_att_min, response_floor_dex=floor)
+        state._atten_results['box_kw'] = dict(min_f_att=f_att_min, response_floor_dex=floor)
     return _result()
 
 
@@ -20551,7 +14885,7 @@ def render_atten_3d(render_n, subtab, min_f_att, impact_metric, impact_top, impa
 )
 def pick_atten_environment(click, _render, plot_theme, current):
     t = _theme_colors(_parse_plot_theme(plot_theme))
-    env = ((_atten_results or {}).get('workflow') or {}).get('environments') or {}
+    env = ((state._atten_results or {}).get('workflow') or {}).get('environments') or {}
     info, views = env.get('environments') or [], env.get('views') or {}
     labels = [e['label'] for e in info if e['label'] in views]
     if not labels:
@@ -20571,7 +14905,7 @@ def pick_atten_environment(click, _render, plot_theme, current):
     Input('ai-render-3d', 'data'),
 )
 def render_atten_environment(env, _render):
-    wf = (_atten_results or {}).get('workflow') or {}
+    wf = (state._atten_results or {}).get('workflow') or {}
     views = ((wf.get('environments') or {}).get('views') or {}).get(env)
     if not views:
         blank = _probe_table([], [], empty='Compute in 3-D mode, then pick an environment.')
@@ -20591,9 +14925,9 @@ def render_atten_environment(env, _render):
 )
 def render_atten_boxes(species, metric, _render, plot_theme):
     t = _theme_colors(_parse_plot_theme(plot_theme))
-    wf = (_atten_results or {}).get('workflow') or {}
+    wf = (state._atten_results or {}).get('workflow') or {}
     env = (wf.get('environments') or {}).get('table')
-    kw = (_atten_results or {}).get('box_kw') or {}
+    kw = (state._atten_results or {}).get('box_kw') or {}
     species = _as_str_list(species)
     if env is None or not len(env) or not species:
         return html.P('Compute in 3-D mode, then pick species.', className='kosma-muted')
@@ -20641,7 +14975,7 @@ def render_atten_boxes(species, metric, _render, plot_theme):
     prevent_initial_call=True,
 )
 def sync_probe_display_options(_state, cur_n, cur_fuv, cur_hm, cur_tr):
-    ranking = (_probe_results or {}).get('ranking') or {}
+    ranking = (state._probe_results or {}).get('ranking') or {}
     n_levels = ranking.get('n_levels') or []
     fuv_levels = ranking.get('fuv_levels') or []
     n_opts = pr.level_options(n_levels)
@@ -20699,7 +15033,7 @@ def sync_probe_display_options(_state, cur_n, cur_fuv, cur_hm, cur_tr):
     prevent_initial_call=True,
 )
 def pick_heatmap_species(_n_all, _n_typ):
-    ranking = (_probe_results or {}).get('ranking') or {}
+    ranking = (state._probe_results or {}).get('ranking') or {}
     species = ranking.get('species_list') or []
     if not species:
         raise PreventUpdate
@@ -20759,7 +15093,7 @@ def render_probe_ranking(
     empty_hm_children = html.Div(
         [_probe_env_figure_block(empty_hm)], className='probe-heatmap-empty',
     )
-    cached = _probe_results or {}
+    cached = state._probe_results or {}
     ranking = cached.get('ranking')
     grids = cached.get('grids') or {}
     grids_native = cached.get('grids_native') or grids

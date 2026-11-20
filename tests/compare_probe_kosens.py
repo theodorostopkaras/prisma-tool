@@ -117,29 +117,36 @@ def fmt_matrix(z, n_levels, fuv_levels, title):
 def load_prisma(grid_dir):
     sys.path.insert(0, ROOT)
     import app as prisma  # noqa: WPS433  (side-effect: Dash app)
+    from prisma import constants
+    from prisma.core import grid_scan
+    from prisma.core import grid_stats
+    from prisma.core import labels
+    from prisma.core import probe_jobs
+    from prisma.core import profiles
+    from prisma import state
 
     print(f'Loading prisma-tool grid from {grid_dir}')
     t0 = time.time()
-    grid = prisma.scan_directory(grid_dir)
+    grid = grid_scan.scan_directory(grid_dir)
     print(f'  {grid["n_files"]} HDF5 files in {time.time() - t0:.1f}s')
     axis = grid.get('axis_tokens') or {}
     for key in ('density', 'mass', 'fuv', 'metal', 'crir', 'atten'):
         toks = axis.get(key) or []
-        phys = [prisma._physical_param_value(key, t) for t in toks]
+        phys = [labels._physical_param_value(key, t) for t in toks]
         print(f'  {key:8s}  {len(toks)} values  {phys}')
     idx = grid['species_idx']
     for sp in SPECIES + ('H', 'H2'):
         print(f'  species_idx[{sp!r}] = {idx.get(sp)}')
-    fmap = prisma._field_map
+    fmap = state._field_map
     for key in ('radius', 'n_h', 'n_h2', 'n_h3op', 'n_so2', 'n_so', 'protdens'):
         print(f'  field_map[{key!r}] = {fmap.get(key)}')
     return prisma, grid
 
 
 def prisma_cubes(prisma, species):
-    sliders = [0] * prisma.N_PARAMS
+    sliders = [0] * constants.N_PARAMS
     t0 = time.time()
-    cubes = prisma._build_probe_grids_3d('rel_abund', list(species), sliders, None)
+    cubes = probe_jobs._build_probe_grids_3d('rel_abund', list(species), sliders, None)
     print(f'Prisma native cubes built in {time.time() - t0:.1f}s')
     ref = next(iter(cubes.values()))
     print(f'  cube shape {ref["grid"].shape}  keys {sorted(cubes[species[0]])}')
@@ -148,33 +155,33 @@ def prisma_cubes(prisma, species):
 
 def kosens_named_cubes(prisma, species):
     """Rebuild the native cube with KoSens named fields (n_h, n_h2, n_sp)."""
-    sliders = [0] * prisma.N_PARAMS
-    tok_to_ijk, shape, phys, orders = prisma._build_probe_index(sliders)
+    sliders = [0] * constants.N_PARAMS
+    tok_to_ijk, shape, phys, orders = probe_jobs._build_probe_index(sliders)
     nz, ny, nx = shape
     cubes = {sp: np.full((nz, ny, nx), np.nan, dtype=float) for sp in species}
     missing = {sp: 0 for sp in species}
     n_ok = 0
     t0 = time.time()
     for tokens, (iz, iy, ix) in tok_to_ijk.items():
-        path = prisma._grid['files'].get(tokens)
+        path = state._grid['files'].get(tokens)
         if not path:
             continue
         with __import__('h5py').File(path, 'r') as hf:
-            radius = prisma._read_field(hf, 'radius')
-            n_h = prisma._read_field(hf, 'n_h')
-            n_h2 = prisma._read_field(hf, 'n_h2')
+            radius = profiles._read_field(hf, 'radius')
+            n_h = profiles._read_field(hf, 'n_h')
+            n_h2 = profiles._read_field(hf, 'n_h2')
             if radius is None or n_h is None or n_h2 is None:
                 continue
             n_ok += 1
             for sp in species:
-                n_sp = prisma._read_field(hf, KOSENS_DENS[sp])
+                n_sp = profiles._read_field(hf, KOSENS_DENS[sp])
                 if n_sp is None:
                     missing[sp] += 1
                     continue
                 cubes[sp][iz, iy, ix] = kosens_integrate_x(radius, n_h, n_h2, n_sp)
     print(f'KoSens named-field cubes built in {time.time() - t0:.1f}s '
           f'({n_ok} models, missing fields {missing})')
-    return prisma._probe_pack_cubes(cubes, shape, phys, orders)
+    return probe_jobs._probe_pack_cubes(cubes, shape, phys, orders)
 
 
 def compare_cubes(label_a, cubes_a, label_b, cubes_b, species):
@@ -333,18 +340,18 @@ def sample_curve_scores(cubes, species, min_abundance):
 def check_one_model_fields(prisma):
     """Confirm dens-column H/H2/species match KoSens named fields."""
     _header('Single-model field check (dens columns vs named n_*)')
-    path = next(iter(prisma._grid['files'].values()))
-    model = prisma.get_model(path)
+    path = next(iter(state._grid['files'].values()))
+    model = profiles.get_model(path)
     dens = np.asarray(model['dens'], dtype=float)
-    idx = prisma._grid['species_idx']
+    idx = state._grid['species_idx']
     with __import__('h5py').File(path, 'r') as hf:
         named = {
-            'n_h': prisma._read_field(hf, 'n_h'),
-            'n_h2': prisma._read_field(hf, 'n_h2'),
-            'n_h3op': prisma._read_field(hf, 'n_h3op'),
-            'n_so2': prisma._read_field(hf, 'n_so2'),
-            'n_so': prisma._read_field(hf, 'n_so'),
-            'radius': prisma._read_field(hf, 'radius'),
+            'n_h': profiles._read_field(hf, 'n_h'),
+            'n_h2': profiles._read_field(hf, 'n_h2'),
+            'n_h3op': profiles._read_field(hf, 'n_h3op'),
+            'n_so2': profiles._read_field(hf, 'n_so2'),
+            'n_so': profiles._read_field(hf, 'n_so'),
+            'radius': profiles._read_field(hf, 'radius'),
         }
     print(f'  file {os.path.basename(path)}  dens shape {dens.shape}')
     pairs = [
@@ -361,7 +368,7 @@ def check_one_model_fields(prisma):
         rel = _rel_diff(col[:n], arr[:n])
         print(f'  {sp:6s} vs {key:8s}: max rel Δ={rel:.3e}  '
               f'median col={np.nanmedian(col):.3e} named={np.nanmedian(arr):.3e}')
-    xs_prisma = prisma._integrated_x_for_species(model, list(SPECIES))
+    xs_prisma = grid_stats._integrated_x_for_species(model, list(SPECIES))
     print('  prisma X:', {k: f'{v:.6e}' for k, v in xs_prisma.items()})
     xs_k = {}
     for sp in SPECIES:

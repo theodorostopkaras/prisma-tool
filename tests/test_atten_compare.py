@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import atten_compare as ac
-import grid_naming as gn
+from prisma.core import atten_compare as ac
+from prisma.core import grid_naming as gn
 
 
 def _entry(values, x_mesh, y_mesh):
@@ -327,7 +327,7 @@ def test_regime_tally_counts_graded_boxes():
 
 
 def test_attenuated_mass_fraction_and_impact_matrix():
-    import cr_attenuation as cra
+    from prisma.core import cr_attenuation as cra
     # Uniform n_H on r in [0, 1]: mass inside r <= 0.5 is 1/8 of the total.
     r = np.linspace(0.0, 1.0, 2001)
     n_eff = np.where(r <= 0.5, 2.0 * cra.DEFAULT_STOPPING_RATE, 0.0)

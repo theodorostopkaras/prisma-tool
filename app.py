@@ -82,24 +82,24 @@ from plotly.colors import qualitative as pcq, sample_colorscale
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-import grid_fit as gf
-import grid_interp as gi
-import model_config as mc
-import simline_spectra as ss
-import obs_spectrum_fits as osf
-import cube_viewer as cv
-import line_catalog as lc
-import cr_attenuation as cra
-import grid_naming as gn
-import rgb_phase
-import chem_network
-import plot_style as ps
-import map_fit_extras as mfe
-import probe_ranking as pr
-import atten_compare as ac
-import transition_fronts as tf
-import ice_composition as ic
-import update_check as uc
+from prisma.core import grid_fit as gf
+from prisma.core import grid_interp as gi
+from prisma.core import model_config as mc
+from prisma.core import simline_spectra as ss
+from prisma.core import obs_spectrum_fits as osf
+from prisma.core import cube_viewer as cv
+from prisma.core import line_catalog as lc
+from prisma.core import cr_attenuation as cra
+from prisma.core import grid_naming as gn
+from prisma.core import rgb_phase
+from prisma.core import chem_network
+from prisma import plot_style as ps
+from prisma.core import map_fit_extras as mfe
+from prisma.core import probe_ranking as pr
+from prisma.core import atten_compare as ac
+from prisma.core import transition_fronts as tf
+from prisma.core import ice_composition as ic
+from prisma.shell import update_check as uc
 
 
 # --- CLI ----------------------------------------------------------------------
@@ -157,7 +157,7 @@ parser.add_argument('--load-workers', default=4, type=int,
 args, _ = parser.parse_known_args()
 
 if args.install and __name__ == '__main__':
-    import desktop_window
+    from prisma.shell import desktop_window
     print('PRISMA added to the applications menu: '
           + desktop_window.install_desktop_entry())
     sys.exit(0)
@@ -20933,7 +20933,7 @@ if __name__ == '__main__':
         """
         here = os.path.dirname(os.path.abspath(__file__))
         rc = subprocess.call(
-            [sys.executable, os.path.join(here, 'desktop_window.py'), url])
+            [sys.executable, os.path.join(here, 'prisma', 'shell', 'desktop_window.py'), url])
         if rc == 0:  # window closed by the user -> quit PRISMA completely
             _quit()
         print(f'App window unavailable (exit code {rc}); open PRISMA at {url}')

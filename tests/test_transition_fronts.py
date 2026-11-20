@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-import transition_fronts as tf
+from prisma.core import transition_fronts as tf
 
 T = dict(paper_bg='#18181B', plot_bg='#141416', grid='#27272A', axis_line='#3F3F46',
          title='#FAFAFA', font='#E4E4E7', muted='#A1A1AA', legend_bg='rgba(24,24,27,0.94)',

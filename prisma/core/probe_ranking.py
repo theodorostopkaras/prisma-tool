@@ -37,7 +37,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy.stats import spearmanr
 
-import plot_style as ps
+from prisma import plot_style as ps
 
 
 DEFAULT_PLATEAU_SLOPE = float(np.log10(3.0))

@@ -1,6 +1,6 @@
 import numpy as np
 
-import ice_composition as ic
+from prisma.core import ice_composition as ic
 
 
 def test_fractions_dominant_and_mean():

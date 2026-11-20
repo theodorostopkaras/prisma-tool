@@ -9,9 +9,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from astropy.io import fits
 
-import cube_viewer as cv
-import obs_spectrum_fits as osf
-import line_catalog as lc
+from prisma.core import cube_viewer as cv
+from prisma.core import obs_spectrum_fits as osf
+from prisma.core import line_catalog as lc
 
 
 def _write_class_fits(path, spectra, ra_off_deg, dec_off_deg, extra_hdr=None):

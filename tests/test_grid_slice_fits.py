@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 from astropy.io import fits
 
-import grid_fit as gf
+from prisma.core import grid_fit as gf
 
 
 def _rows(cfg=None):

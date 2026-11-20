@@ -5,7 +5,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import rgb_phase
+from prisma.core import rgb_phase
 
 
 def test_fourth_channel_joins_fractional_total():

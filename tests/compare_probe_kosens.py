@@ -210,7 +210,7 @@ def compare_cubes(label_a, cubes_a, label_b, cubes_b, species):
 
 
 def score_prisma(cubes, min_abundance, species):
-    import probe_ranking as pr
+    from prisma.core import probe_ranking as pr
 
     return pr.compute_probe_ranking(
         cubes,
@@ -289,7 +289,7 @@ def compare_scores(label_a, slices_a, label_b, slices_b, species, n_levels, fuv_
 
 def sample_curve_scores(cubes, species, min_abundance):
     """Score a few native CRIR curves with both functions."""
-    import probe_ranking as pr
+    from prisma.core import probe_ranking as pr
     sys.path.insert(0, KOSENS_SRC)
     from kosens3d.grid.probe_ranking import albertsson_probe_score
 
@@ -390,7 +390,7 @@ def summarize_ranking(label, ranking, species):
 
 def interpolate_cubes(cubes, target_shape=(60, 60, 60)):
     """KoSens-style 3-D resampling to match the notebook sizing."""
-    import grid_interp as gi
+    from prisma.core import grid_interp as gi
 
     ref = next(iter(cubes.values()))
     n_phys = np.asarray(ref['densities'], dtype=float)[0, 0, :]

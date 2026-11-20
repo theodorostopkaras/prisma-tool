@@ -43,7 +43,7 @@ def test_pv_cut_from_relayout():
 
 def test_ppv_overlays_colour_and_align():
     from astropy.io import fits
-    import cube_viewer as cv
+    from prisma.core import cube_viewer as cv
     with tempfile.TemporaryDirectory() as td:
         main = os.path.join(td, 'dr21_hco+10.fits')
         other = os.path.join(td, 'dr21_hcn10.fits')
@@ -96,7 +96,7 @@ def test_shown_fit_numbers_stay_auto():
 
 
 def test_cube_fit_returns_values_for_boxes():
-    import cube_viewer as cv
+    from prisma.core import cube_viewer as cv
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, 'c.fits')
         _sparse_otf_cube(p)

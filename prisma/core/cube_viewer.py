@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-import obs_spectrum_fits as osf
+from prisma.core import obs_spectrum_fits as osf
 
 try:
     from astropy.io import fits

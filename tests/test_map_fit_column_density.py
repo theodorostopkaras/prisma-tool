@@ -8,8 +8,8 @@ from astropy.io import fits
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import grid_fit as gf
-import map_fit as mf
+from prisma.core import grid_fit as gf
+from prisma.core import map_fit as mf
 
 
 def test_native_grid_divided_by_model_nh():

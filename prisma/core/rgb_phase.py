@@ -14,7 +14,7 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import plotly.graph_objects as go
-import plot_style as ps
+from prisma import plot_style as ps
 
 try:
     from PIL import Image as PILImage

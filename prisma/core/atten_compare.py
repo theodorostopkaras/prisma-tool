@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import linregress
 
-import grid_naming as gn
+from prisma.core import grid_naming as gn
 
 X_SHIFT_MATCH_RTOL = 0.02
 OBS_INTENSITY_LIMIT = 0.1
@@ -1451,8 +1451,8 @@ import plotly.graph_objects as go                      # noqa: E402
 from plotly.colors import sample_colorscale           # noqa: E402
 from plotly.subplots import make_subplots             # noqa: E402
 
-import plot_style as ps                               # noqa: E402
-import probe_ranking as pr                            # noqa: E402
+from prisma import plot_style as ps                               # noqa: E402
+from prisma.core import probe_ranking as pr                            # noqa: E402
 
 # KoSens ``_VERDICT_COLORS`` (cascade order, best first).
 VERDICT_COLORS = {

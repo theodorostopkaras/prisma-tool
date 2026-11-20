@@ -64,7 +64,7 @@ def test_meudon_intensities_per_angle():
 
 
 def test_interpolation_analysis_rejects_single_row_slice():
-    import grid_interp as gi
+    from prisma.core import grid_interp as gi
     with pytest.raises(gi.SliceTooSmallError):
         gi.analyze_slice_interpolation(np.array([1e3, 1e4]), np.array([1.0]),
                                        np.array([[1e-6, 2e-6]]))

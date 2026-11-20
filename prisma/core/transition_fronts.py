@@ -20,7 +20,7 @@ import plotly.graph_objects as go
 from scipy import ndimage
 from scipy.interpolate import RegularGridInterpolator
 
-import plot_style as ps
+from prisma import plot_style as ps
 
 FRONTS = [
     dict(key='h2', label='H/H₂ dissociation', colour='#E5484D', default_level=0.25,

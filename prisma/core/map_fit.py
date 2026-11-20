@@ -11,7 +11,7 @@ import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
 
-import grid_naming as gn
+from prisma.core import grid_naming as gn
 
 try:
     from tqdm import tqdm
@@ -31,7 +31,7 @@ try:
 except ImportError:  # pragma: no cover
     go = None
 
-from map_fit_extras import (
+from prisma.core.map_fit_extras import (
     is_ratio_name,
     split_ratio_name,
     BLUE,

@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import chem_network as cn
+from prisma.core import chem_network as cn
 
 R_CR = 'H2 + CRP → H2+ + e-'
 R_H3 = 'H2+ + H2 → H3+ + H'

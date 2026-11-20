@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import probe_ranking as pr
+from prisma.core import probe_ranking as pr
 
 
 def _curve(crir, slope=1.0, scale=1e-6):
@@ -319,7 +319,7 @@ def test_axis_and_regime_labels_use_latex():
 def test_cr_fuv_dominance_power_law():
     # X ∝ ζ^a G0^b has constant slopes, so D = |a| / (|a| + |b|) everywhere.
     import numpy as np
-    import probe_ranking as pr
+    from prisma.core import probe_ranking as pr
     c, f, n = np.logspace(-17, -15, 5), np.logspace(0, 4, 6), np.logspace(2, 6, 3)
     C, F, N = np.meshgrid(c, f, n, indexing='ij')
     g = {'X': {'grid': 1e-8 * (C / 1e-16) ** 2.0 * F ** -0.5,
@@ -333,7 +333,7 @@ def test_cr_fuv_dominance_power_law():
 def test_cr_fuv_dominance_default_is_node_mesh():
     # KoSens fd03c61: linear between nodes, no upsampled mesh by default.
     import numpy as np
-    import probe_ranking as pr
+    from prisma.core import probe_ranking as pr
     c, f, n = np.logspace(-17, -15, 3), np.logspace(0, 4, 5), np.logspace(2, 6, 3)
     C, F, N = np.meshgrid(c, f, n, indexing='ij')
     g = {'X': {'grid': 1e-8 * (C / 1e-16) ** 2.0 * F ** -0.5,

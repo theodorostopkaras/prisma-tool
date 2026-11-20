@@ -7,7 +7,7 @@ from astropy.io import fits
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import map_fit as mf
+from prisma.core import map_fit as mf
 
 
 def _write(path, data, unit='K km/s'):
@@ -98,7 +98,7 @@ def test_chi2_fit_unchanged_by_default(tmp_path):
 
 
 def test_posterior_marginals_at_pixel_peak_at_truth(tmp_path):
-    import grid_fit as gf
+    from prisma.core import grid_fit as gf
     n = 4
     z, y, x = np.meshgrid(*(np.logspace(0, 3, n),) * 3, indexing='ij')
     true = (1, 2, 1)
@@ -167,7 +167,7 @@ def test_invalid_fit_method_raises(tmp_path):
 
 
 def test_fit_result_figures_show_sigma_and_edge_only_for_bayes(tmp_path):
-    import grid_fit as gf
+    from prisma.core import grid_fit as gf
     res, _ = _synthetic_fit(tmp_path, 'bayes')
     figs = gf.fit_result_figures(res)
     assert {'sigma_x', 'sigma_y', 'sigma_z', 'edge'} <= set(figs)
@@ -193,8 +193,8 @@ def test_fit_reports_progress_per_row(tmp_path):
 
 def test_figures_work_with_app_mesh_key_names(tmp_path):
     """App grids are keyed by mesh names (n, FUV, …), not x/y/z: posterior plot must still draw."""
-    import grid_fit as gf
-    import grid_naming as gn
+    from prisma.core import grid_fit as gf
+    from prisma.core import grid_naming as gn
     kx, ky, kz = list(gn.PARAM_MESH_KEYS.values())[:3]
     n = 4
     z, y, x = np.meshgrid(*(np.logspace(0, 3, n),) * 3, indexing='ij')
@@ -230,7 +230,7 @@ def test_credible_density_levels_enclose_the_requested_mass():
 
 
 def test_corner_plot_has_three_diagonals_and_three_pair_panels(tmp_path):
-    import grid_fit as gf
+    from prisma.core import grid_fit as gf
     res, _ = _synthetic_fit(tmp_path, 'bayes')
     marg = {'pixel': (0, 0)}
     axes = res['axis_values']

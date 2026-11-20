@@ -1,6 +1,6 @@
 import json
 
-import model_config as mc
+from prisma.core import model_config as mc
 
 NEW_STYLE = '''{
   "physical_params": {

@@ -2,7 +2,8 @@
 """Diagnose chemistry-only + overlay pairing against real directories.
 
 Usage:
-    python diag_chem.py /path/to/primary_chem_dir /path/to/overlay_chem_dir [--recursive]
+    python -m prisma.shell.diag_chem /path/to/primary_chem_dir \
+        /path/to/overlay_chem_dir [--recursive]
 
 Prints exactly what the app computes when NO HDF5 grid is loaded:
   * whether the chemistry-only grid bootstraps,

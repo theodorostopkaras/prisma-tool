@@ -11,12 +11,12 @@ import warnings
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
-import grid_interp as gi
-import grid_naming as gn
-import map_fit as _map_fit_mod
-from map_fit_extras import is_ratio_name, split_ratio_name  # noqa: F401 (re-export)
-import smli_labels
-import plot_style as ps
+from prisma.core import grid_interp as gi
+from prisma.core import grid_naming as gn
+from prisma.core import map_fit as _map_fit_mod
+from prisma.core.map_fit_extras import is_ratio_name, split_ratio_name  # noqa: F401 (re-export)
+from prisma.core import smli_labels
+from prisma import plot_style as ps
 
 try:
     from astropy.io import fits
@@ -1135,7 +1135,7 @@ def run_chi2_at_pixel(result: dict, pixel: Tuple[int, int]) -> Optional[dict]:
     ctx = (result or {}).get('chi2_reanalysis')
     if not ctx:
         return None
-    from map_fit_extras import chi2_analysis_3d
+    from prisma.core.map_fit_extras import chi2_analysis_3d
 
     data_names = result.get('data_names') or []
     grid_arrays = {name: True for name in data_names}

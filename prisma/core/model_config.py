@@ -11,7 +11,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-import grid_naming as gn
+from prisma.core import grid_naming as gn
 from dash import html
 
 # Keys that typically define the grid (shown first when they vary).

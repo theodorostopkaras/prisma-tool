@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-import grid_naming as gn
+from prisma.core import grid_naming as gn
 
 try:
     from astropy.io import fits

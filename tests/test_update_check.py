@@ -1,5 +1,5 @@
 """Version comparison for the in-app update notice (no network)."""
-from update_check import newer_release, parse_version
+from prisma.shell.update_check import newer_release, parse_version
 
 
 def test_parse_version():

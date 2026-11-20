@@ -1,4 +1,4 @@
-"""Native PRISMA app window: ``python desktop_window.py URL``.
+"""Native PRISMA app window: ``python prisma/shell/desktop_window.py URL``.
 
 Started by ``app.py`` in a child process. Exit code 0 means the user closed
 the window; anything else (pywebview missing, GUI backend crash) makes
@@ -15,7 +15,8 @@ import time
 from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ICON = os.path.join(HERE, 'assets', 'prisma_logo.png')
+ROOT = os.path.dirname(os.path.dirname(HERE))  # repo root (holds app.py)
+ICON = os.path.join(ROOT, 'assets', 'prisma_logo.png')
 # X11 window class of the PRISMA window (Qt takes it from this script's name);
 # the menu entry names it so the dock groups the open window under its icon.
 WM_CLASS = os.path.basename(__file__)
@@ -49,7 +50,7 @@ def main(url):
     webview.start(gui='qt' if sys.platform == 'linux' else None, icon=ICON)
 
 
-def install_desktop_entry(python=sys.executable, app_py=os.path.join(HERE, 'app.py')):
+def install_desktop_entry(python=sys.executable, app_py=os.path.join(ROOT, 'app.py')):
     """Add PRISMA to the Linux applications menu (with its logo); return the file path.
 
     Writes ``~/.local/share/applications/prisma.desktop`` (freedesktop.org

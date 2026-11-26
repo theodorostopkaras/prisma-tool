@@ -139,22 +139,22 @@ def update_int_rgb_lines(_simline_state, idef):
     State('overlay-state', 'data'),
     prevent_initial_call=True,
 )
-def handle_overlay(n_load, n_clear, directory, recursive, state):
+def handle_overlay(n_load, n_clear, directory, recursive, store):
     trigger = dash.callback_context.triggered[0]['prop_id'] if dash.callback_context.triggered else ''
-    state = (state or 0)
+    store = (store or 0)
 
     if trigger.startswith('btn-clear-overlay'):
         clear_overlay()
-        return (html.Span('Overlay cleared.', style={'color': 'var(--text-muted)'}), state + 1)
+        return (html.Span('Overlay cleared.', style={'color': 'var(--text-muted)'}), store + 1)
 
     if not state._grid:
         return (html.Span('\u2717  Load a main grid first.',
-                          style={'color': '#d62728', 'fontWeight': '600'}), state)
+                          style={'color': '#d62728', 'fontWeight': '600'}), store)
     try:
         ov = scan_overlay(directory or '', recursive=bool(recursive))
     except Exception as exc:
         return (html.Span(f'\u2717  {exc}',
-                          style={'color': '#d62728', 'fontWeight': '600'}), state + 1)
+                          style={'color': '#d62728', 'fontWeight': '600'}), store + 1)
 
     note = _scan_status_note(ov.get('n_from_hdf5', 0), ov.get('n_skipped', 0))
     status = html.Span([
@@ -163,7 +163,7 @@ def handle_overlay(n_load, n_clear, directory, recursive, state):
         html.Span(f'   {ov["n_files"]} models (dashed){note}',
                   style={'color': 'var(--text)', 'marginLeft': '10px'}),
     ])
-    return (status, state + 1)
+    return (status, store + 1)
 
 
 @app.callback(
@@ -176,23 +176,23 @@ def handle_overlay(n_load, n_clear, directory, recursive, state):
     State('simline-overlay-state', 'data'),
     prevent_initial_call=True,
 )
-def handle_simline_overlay(n_load, n_clear, directory, recursive, state):
+def handle_simline_overlay(n_load, n_clear, directory, recursive, store):
     trigger = dash.callback_context.triggered[0]['prop_id'] if dash.callback_context.triggered else ''
-    state = (state or 0)
+    store = (store or 0)
 
     if trigger.startswith('btn-clear-simline-overlay'):
         clear_simline_overlay()
-        return (html.Span('Overlay line intensities cleared.', style={'color': 'var(--text-muted)'}), state + 1)
+        return (html.Span('Overlay line intensities cleared.', style={'color': 'var(--text-muted)'}), store + 1)
 
     if not state._simline:
         return (html.Span('\u2717  Load the main line intensities first.',
-                          style={'color': '#d62728', 'fontWeight': '600'}), state)
+                          style={'color': '#d62728', 'fontWeight': '600'}), store)
 
     try:
         sl = scan_simline_overlay(directory or '', recursive=bool(recursive))
     except Exception as exc:
         return (html.Span(f'\u2717  {exc}',
-                          style={'color': '#d62728', 'fontWeight': '600'}), state + 1)
+                          style={'color': '#d62728', 'fontWeight': '600'}), store + 1)
 
     note = f'  ({sl["n_skipped"]} skipped)' if sl['n_skipped'] else ''
     status = html.Span([
@@ -201,7 +201,7 @@ def handle_simline_overlay(n_load, n_clear, directory, recursive, state):
         html.Span(f'   {sl["n_files"]} files{note}',
                   style={'color': 'var(--text)', 'marginLeft': '10px'}),
     ])
-    return (status, state + 1)
+    return (status, store + 1)
 
 
 @app.callback(
@@ -214,26 +214,26 @@ def handle_simline_overlay(n_load, n_clear, directory, recursive, state):
     State('chem-overlay-state', 'data'),
     prevent_initial_call=True,
 )
-def handle_chem_overlay(n_load, n_clear, directory, recursive, state):
+def handle_chem_overlay(n_load, n_clear, directory, recursive, store):
     trigger = dash.callback_context.triggered[0]['prop_id'] if dash.callback_context.triggered else ''
-    state = (state or 0)
+    store = (store or 0)
 
     if trigger.startswith('btn-clear-chem-overlay'):
         clear_chem_overlay()
         return (html.Span('Overlay chemistry cleared.', style={'color': 'var(--text-muted)'}),
-                state + 1)
+                store + 1)
 
     if not state._chem:
         return (html.Span('\u2717  Load a main chemistry grid first.',
                           style={'color': '#d62728', 'fontWeight': '600'}),
-                state)
+                store)
 
     try:
         ch = scan_chem_overlay(directory or '', recursive=bool(recursive))
     except Exception as exc:
         return (html.Span(f'\u2717  {exc}',
                           style={'color': '#d62728', 'fontWeight': '600'}),
-                state + 1)
+                store + 1)
 
     note = _scan_status_note(ch.get('n_from_hdf5', 0), ch.get('n_skipped', 0))
     status = html.Span([
@@ -242,7 +242,7 @@ def handle_chem_overlay(n_load, n_clear, directory, recursive, state):
         html.Span(f'   {ch["n_files"]} models (dashed){note}',
                   style={'color': 'var(--text)', 'marginLeft': '10px'}),
     ])
-    return (status, state + 1)
+    return (status, store + 1)
 
 
 @app.callback(
@@ -251,7 +251,7 @@ def handle_chem_overlay(n_load, n_clear, directory, recursive, state):
     State('simline-state', 'data'),
     prevent_initial_call=True,
 )
-def handle_hdf5_angle(angle, state):
+def handle_hdf5_angle(angle, store):
     """Switch the Meudon viewing angle used for HDF5 line intensities."""
     if not angle or not state._simline.get('angles') or angle == state._simline.get('angle'):
         raise PreventUpdate
@@ -260,7 +260,7 @@ def handle_hdf5_angle(angle, state):
     if state._overlay and state._simline_overlay.get('from_hdf5'):
         state._simline_overlay = scan_simline_hdf5(
             state._overlay['files'], state._overlay['directory'], build_by_non_atten=True)
-    return (state or 0) + 1
+    return (store or 0) + 1
 
 
 @app.callback(

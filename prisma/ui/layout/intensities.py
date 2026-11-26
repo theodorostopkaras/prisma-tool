@@ -8,8 +8,8 @@ from prisma.ui.styles import (
 )
 from prisma.ui.figures.base import placeholder_fig
 from prisma.ui.components import (
-    _advanced_details, _choice, _int_contour_overlay_row, _int_slice_panel, _interp_control_row,
-    _rgb_intensity_controls, _shift_control_row, _spaghetti_controls
+    _choice, _int_contour_overlay_row, _int_slice_panel, _interp_control_row,
+    _rgb_intensity_controls, _section, _section_row, _shift_control_row, _spaghetti_controls
 )
 
 
@@ -60,23 +60,14 @@ def tab_intensities():
             style={'display': 'flex', 'alignItems': 'flex-start',
                    'flexWrap': 'wrap',
                    'padding': '10px 14px', 'marginBottom': '10px'}),
-            _advanced_details('Interpolation & resampling', _interp_control_row(prefix='int-')),
-            _advanced_details('Attenuation x-shift matching', _shift_control_row(prefix='int-')),
-            _advanced_details('Contour overlays', _int_contour_overlay_row()),
-            _advanced_details(
-                'CO SLED classes',
-                html.P('α = (L11-10 + L12-11 + L13-12) / (L5-4 + L6-5 + L7-6) per model; '
-                       'class I α < 0.33, II 0.33–0.66, III > 0.66. Uses the CO lines of the '
-                       'selected quantity (K km/s or erg).', className='kosma-muted',
-                       style={'fontSize': '12px'}),
-                html.Button('Count models', id='int-co-alpha-btn', n_clicks=0,
-                            className='btn btn-primary btn-sm'),
-                html.Div([
-                    dcc.Graph(id='int-co-alpha-fig', figure=placeholder_fig(),
-                              config=_GRAPH_CFG, style={'width': '640px', 'height': '560px', 'flex': 'none'}),
-                    html.Div(id='int-co-alpha-table',
-                             style={'flex': '1', 'minWidth': '320px', 'marginLeft': '12px'}),
-                ], style={'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap'})),
+            _section_row(
+                _section('Interpolation & resampling', _interp_control_row(prefix='int-'),
+                         span=6),
+                _section('Attenuation x-shift matching', _shift_control_row(prefix='int-'),
+                         span=2),
+                _section('Contour overlays', _int_contour_overlay_row(),
+                         span=4),
+            ),
             dcc.Tabs(id='int-subtabs', value='int-maps',
                      style={'marginTop': '4px'}, children=[
                 dcc.Tab(label='Maps', value='int-maps',
@@ -126,6 +117,23 @@ def tab_intensities():
                     dcc.Loading(id='loading-int-ratios', type='circle', children=[
                         html.Div(id='int-ratio-rows'),
                     ]),
+                ]),
+                dcc.Tab(label='CO SLED', value='int-co-sled',
+                        style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
+                        children=[
+                    html.P('α = (L11-10 + L12-11 + L13-12) / (L5-4 + L6-5 + L7-6) per model; '
+                           'class I α < 0.33, II 0.33–0.66, III > 0.66. Uses the CO lines of '
+                           'the selected quantity (K km/s or erg).', style=_PAGE_INTRO),
+                    html.Button('Count models', id='int-co-alpha-btn', n_clicks=0,
+                                className='btn btn-primary btn-sm',
+                                style={'marginBottom': '10px'}),
+                    html.Div([
+                        dcc.Graph(id='int-co-alpha-fig', figure=placeholder_fig(),
+                                  config=_GRAPH_CFG,
+                                  style={'width': '640px', 'height': '560px', 'flex': 'none'}),
+                        html.Div(id='int-co-alpha-table',
+                                 style={'flex': '1', 'minWidth': '320px', 'marginLeft': '12px'}),
+                    ], style={'display': 'flex', 'alignItems': 'flex-start', 'flexWrap': 'wrap'}),
                 ]),
             ]),
         ]),

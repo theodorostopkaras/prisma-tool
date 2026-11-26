@@ -144,24 +144,43 @@ def update_sp_pv(*args_in):
 
 
 @app.callback(
-    Output('cv-file', 'options'),
-    Output('cv-file', 'value'),
+    Output('cv-files', 'options'),
+    Output('cv-files', 'value'),
     Input('cv-path', 'value'),
-    State('cv-file', 'value'),
+    State('cv-files', 'value'),
 )
 def update_cv_file_list(path, current):
+    """Cubes in the browsed folder. Picked cubes stay picked (and listed) when the
+    folder changes, so cubes from several folders can be shown together."""
     opts = cv.list_cube_fits(path or '')
-    if not opts:
-        return [], None
-    values = {o['value'] for o in opts}
-    if current in values:
-        return opts, current
-    return opts, opts[0]['value']
+    current = [p for p in (current or []) if p]
+    listed = {o['value'] for o in opts}
+    for p in current:
+        if p not in listed:
+            opts.append({'label': f'{os.path.basename(p)}  —  '
+                                  f'{cv.species_label_from_path(p)}  ({os.path.dirname(p)})',
+                         'value': p})
+    if not current and opts:
+        current = [opts[0]['value']]
+    return opts, current
+
+
+@app.callback(
+    Output('cv-file', 'data'),
+    Output('cv-ppv-overlays', 'data'),
+    Input('cv-files', 'value'),
+    State('cv-file', 'data'),
+)
+def split_cv_files(files, main_now):
+    """First picked cube = main (map, fit, regions); the rest are overlays."""
+    files = [p for p in (files or []) if p]
+    main = files[0] if files else None
+    return (dash.no_update if main == main_now else main), files[1:]
 
 
 @app.callback(
     Output('cv-hdu', 'value'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     prevent_initial_call=True,
 )
 def update_cv_hdu(path):
@@ -187,7 +206,7 @@ def _cv_numeric_circle(cube, ra_arcsec, dec_arcsec, radius, unit, distance_pc):
 
 @app.callback(
     Output('cv-selection', 'data'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('plot-cv-map', 'clickData'),
     Input('plot-cv-map', 'selectedData'),
@@ -280,7 +299,7 @@ def update_cv_selection(path, hdu, click_data, selected_data, relayout, _n_add, 
     Output('cv-channel', 'value'),
     Output('cv-channel', 'marks'),
     Output('cv-channel', 'disabled'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-chan-prev', 'n_clicks'),
     Input('cv-chan-next', 'n_clicks'),
@@ -305,7 +324,7 @@ def update_cv_channel(path, hdu, n_prev, n_next, current):
 
 @app.callback(
     Output('cv-channel-label', 'children'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-channel', 'value'),
 )
@@ -318,7 +337,7 @@ def update_cv_channel_label(path, hdu, channel_index):
 
 @app.callback(
     Output('plot-cv-map', 'figure'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-map-metric', 'value'),
     Input('cv-v-low', 'value'),
@@ -329,25 +348,27 @@ def update_cv_channel_label(path, hdu, channel_index):
     Input('cv-spec-mode', 'value'),
     Input('cv-channel', 'value'),
     Input('plot-theme', 'value'),
+    Input('cv-ppv-overlays', 'data'),
 )
 def update_cv_map(path, hdu, metric, v_low, v_high, colorscale, zscale,
-                  selection, spec_mode, channel_index, plot_theme):
+                  selection, spec_mode, channel_index, plot_theme, overlays):
     return fig_cube_map(
         path, hdu, metric, v_low, v_high,
         _parse_grid_colorscale(colorscale), zscale or 'linear',
         selection=selection, spec_mode=spec_mode or DEFAULT_CUBE_SPEC_MODE,
         theme=_parse_plot_theme(plot_theme),
         channel_index=channel_index,
+        overlays=overlays,
     )
 
 
 @app.callback(
     Output('plot-cv-ppv', 'figure'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-colorscale', 'value'),
     Input('plot-theme', 'value'),
-    Input('cv-ppv-overlays', 'value'),
+    Input('cv-ppv-overlays', 'data'),
 )
 def update_cv_ppv(path, hdu, colorscale, plot_theme, overlays):
     return fig_cube_ppv(
@@ -357,29 +378,8 @@ def update_cv_ppv(path, hdu, colorscale, plot_theme, overlays):
 
 
 @app.callback(
-    Output('cv-ppv-overlays', 'options'),
-    Input('cv-ppv-ovl-path', 'value'),
-    Input('cv-path', 'value'),
-    Input('cv-file', 'value'),
-    State('cv-ppv-overlays', 'value'),
-)
-def update_cv_ppv_overlay_options(ovl_path, main_path, main_file, selected):
-    """Cubes in the overlay folder (default: the main cube's folder), minus the main
-    cube; already-picked cubes stay listed so overlays can mix folders."""
-    opts = cv.list_cube_fits(ovl_path or main_path or '')
-    opts = [o for o in opts if o['value'] != main_file]
-    listed = {o['value'] for o in opts}
-    for p in selected or []:
-        if p not in listed and p != main_file:
-            opts.append({'label': f'{os.path.basename(p)}  —  '
-                                  f'{cv.species_label_from_path(p)}  ({os.path.dirname(p)})',
-                         'value': p})
-    return opts
-
-
-@app.callback(
     Output('plot-cv-chmaps', 'figure'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-chmap-vstart', 'value'),
     Input('cv-chmap-vend', 'value'),
@@ -398,7 +398,7 @@ def update_cv_chmaps(path, hdu, v_start, v_end, bin_kms, colorscale, zscale, plo
 
 @app.callback(
     Output('plot-cv-pvcut', 'figure'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-pv-ra0', 'value'),
     Input('cv-pv-dec0', 'value'),
@@ -457,7 +457,7 @@ def pv_cut_from_relayout(relayout, current):
     State('cv-pv-dec0', 'value'),
     State('cv-pv-ra1', 'value'),
     State('cv-pv-dec1', 'value'),
-    State('cv-file', 'value'),
+    State('cv-file', 'data'),
     State('cv-hdu', 'value'),
     prevent_initial_call=True,
 )
@@ -497,7 +497,7 @@ def update_cv_gauss_rows(n, amps, centers, fwhms):
     Output({'type': 'cv-g-v0', 'index': ALL}, 'value'),
     Output({'type': 'cv-g-fwhm', 'index': ALL}, 'value'),
     Output('cv-g-shown', 'data'),
-    Input('cv-file', 'value'),
+    Input('cv-file', 'data'),
     Input('cv-hdu', 'value'),
     Input('cv-selection', 'data'),
     Input('cv-spec-mode', 'value'),
@@ -517,12 +517,13 @@ def update_cv_gauss_rows(n, amps, centers, fwhms):
     Input('cv-channel', 'value'),
     Input('plot-theme', 'value'),
     Input('cv-g-reset', 'n_clicks'),
+    Input('cv-ppv-overlays', 'data'),
     State('cv-g-shown', 'data'),
 )
 def update_cv_spectrum(path, hdu, selection, spec_mode, v_low, v_high, n_gauss, do_fit,
                        gauss_amps, gauss_centers, gauss_fwhms, gauss_lock,
                        xaxis, linecat, mark_lines, v_source, eu_max,
-                       channel_index, plot_theme, _reset, shown):
+                       channel_index, plot_theme, _reset, overlays, shown):
     # all triggers, not just the first: typing in a box then clicking Reset commits
     # the box (blur) in the same update as the click
     reset = any(t.get('prop_id', '').startswith('cv-g-reset.')
@@ -545,6 +546,7 @@ def update_cv_spectrum(path, hdu, selection, spec_mode, v_low, v_high, n_gauss, 
         eu_max=eu_max if eu_max is not None else 150.0,
         spec_mode=spec_mode or DEFAULT_CUBE_SPEC_MODE,
         channel_index=channel_index,
+        overlays=overlays,
     )
     boxes, shown_new = guess_boxes_after_fit(fit_guess, columns, shown, reset=reset)
     return (fig,

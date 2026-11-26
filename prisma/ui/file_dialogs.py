@@ -90,14 +90,6 @@ _PATH_BROWSE = (
         'mode': 'file',
     },
     {
-        'button': 'btn-browse-cv-ppv-ovl-path',
-        'input': 'cv-ppv-ovl-path',
-        'title': 'Pick any FITS cube in the folder to overlay from',
-        'filetypes': _FITS_FILETYPES,
-        'keep': 'folder',
-        'mode': 'file',
-    },
-    {
         'button': 'btn-browse-fit-nh',
         'input': 'fit-nh-map',
         'title': 'Select the N_H column-density FITS map',

@@ -1155,7 +1155,7 @@ def _resolve_simline_line(line_key, idef):
     """Return ``(species, transition_idx)`` for a spectroscopic line key."""
     if not line_key or not state._simline:
         return None
-    lookup = gf._line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
+    lookup = gf.simline_line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
     return lookup.get(line_key)
 
 

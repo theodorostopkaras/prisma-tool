@@ -10,7 +10,8 @@ from prisma.ui.styles import (
 from prisma.ui.figures.base import placeholder_fig
 from prisma.ui.components import (
     _advanced_details, _choice, _grid_3d_layout, _grid_fits_header_table, _ice_slice_block,
-    _interp_control_row, _path_browse_row, _rgb_grid_controls, _shift_control_row, _slice_panel
+    _interp_control_row, _path_browse_row, _rgb_grid_controls, _section, _section_row,
+    _shift_control_row, _slice_panel
 )
 
 
@@ -63,8 +64,12 @@ def tab_grids():
                           'flexWrap': 'wrap', 'width': '100%'}),
             ], className='kosma-panel',
             style={'padding': '10px 14px', 'marginBottom': '10px'}),
-            _advanced_details('Interpolation & resampling', _interp_control_row(prefix='')),
-            _advanced_details('Attenuation x-shift matching', _shift_control_row(prefix='')),
+            _section_row(
+                _section('Interpolation & resampling', _interp_control_row(prefix=''),
+                         span=8),
+                _section('Attenuation x-shift matching', _shift_control_row(prefix=''),
+                         span=4, cols=1),
+            ),
             dcc.Tabs(id='grid-subtabs', value='grid-maps',
                      style={'marginTop': '4px'},
                      content_style={'paddingTop': '16px'}, children=[

@@ -2087,6 +2087,21 @@ def fig_impact_matrix(env_table, env_info, *, metric="error_dex", top_n=15,
         hovertemplate="%{y} · %{customdata}<br>" + cbar + " = %{z:.3f}<extra></extra>",
         colorbar=dict(title=dict(text=cbar), tickfont=ps.cbar_tick_font(t["font"]))),
         row=1, col=1)
+    # D = 0 is either an FUV tracer or flat in both ζ and χ; pink marks the latter.
+    flat_hit = np.zeros(z.shape, dtype=bool)
+    if share and "frac_flat" in env_table:
+        flat = (env_table.pivot_table(index="species", columns="environment",
+                                      values="frac_flat", aggfunc="first")
+                .reindex(index=piv.index, columns=cols).to_numpy(float))
+        flat_hit = (flat > 0.5) & np.isfinite(z)
+    if flat_hit.any():
+        fig.add_trace(go.Heatmap(
+            z=np.where(flat_hit, 1.0, np.nan), x=cols, y=list(fig.data[0].y),
+            colorscale=[[0, "hotpink"], [1, "hotpink"]], showscale=False,
+            text=np.where(flat_hit, text, ""), texttemplate="%{text}", xgap=2, ygap=2,
+            customdata=fig.data[0].customdata,
+            hovertemplate="%{y} · %{customdata}<br>insensitive: most cells have "
+                          "|S_ζ| and |S_χ| < 0.1<extra></extra>"), row=1, col=1)
     # ζ is the outermost grouping: its strip sits at the bottom.
     _add_level_strips(fig, envs, cols, row=2, order=("chi", "n", "zeta"), f_att=True)
     fig.update_yaxes(autorange="reversed", showgrid=False, row=1, col=1)
@@ -2096,6 +2111,8 @@ def fig_impact_matrix(env_table, env_info, *, metric="error_dex", top_n=15,
             fig.add_vline(x=j - 0.5, line=dict(color=t["font"], width=2))
     title = ("CR dominance D per environment  ·  1 = CR only, 0 = FUV only" if share
              else "Attenuation impact per environment  ·  ▲ R > 0  ▼ R < 0")
+    if flat_hit.any():
+        title += "  ·  pink: insensitive (both |S| < 0.1)"
     return _style(fig, t, title, max(420, 220 + 30 * n_sp))
 
 
@@ -2384,7 +2401,7 @@ def fig_co_alpha_classes(counts, *, bins=(0.33, 0.66), theme=None, height=560):
 
 
 def observer_error_table(pixels, ref_cubes, edges, *, min_abundance=1e-15,
-                         ambiguous_dex=2.0, min_d=0.75, max_frac_zero=0.5):
+                         ambiguous_dex=2.0, min_d=0.75, max_frac_zero=0.5, flat_slope=0.1):
     """Per (species, environment box) ingredients of an observer's ζ error.
 
     KoSens ``observer_error_table_3d``: fitting with constant-ζ models at an FUV
@@ -2396,7 +2413,12 @@ def observer_error_table(pixels, ref_cubes, edges, *, min_abundance=1e-15,
     unmatched = 0), Δ_lin = −P/S_ζ with P = log10(X_att/X_const) (= R), lin_ratio
     = Δ/Δ_lin (only on matched 0 < Δ ≤ ``ambiguous_dex`` cells), S_ζ
     (``slope_dex``), S_χ (central differences of the reference cube along χ),
-    r = S_χ/S_ζ and D = |S_ζ|/(|S_ζ|+|S_χ|).  Slope statistics skip cells with
+    r = S_χ/S_ζ and D = |S_ζ|/(|S_ζ|+|S_χ|), set to 0 where |S_ζ| < ``flat_slope``
+    (dex of X per dex of ζ; 0.1 = X changes by < 26 % per dex of ζ): with both
+    slopes near zero the ratio goes to ~1 for a species that hardly responds to ζ,
+    which is no CR tracer.  S_ζ, r and Δ_lin are not cut.  ``frac_flat`` is the
+    share of observable cells with both |S_ζ| and |S_χ| < ``flat_slope`` (D = 0
+    there means insensitive, not FUV-driven).  Slope statistics skip cells with
     X_const < ``min_abundance``.  Each statistic is median / p16 / p84 over the
     box; ``reliable`` = D_med ≥ ``min_d`` and frac_zero ≤ ``max_frac_zero``.
     """
@@ -2420,12 +2442,17 @@ def observer_error_table(pixels, ref_cubes, edges, *, min_abundance=1e-15,
         pix["Delta_lin"] = -pix["P"] / pix["S_zeta"]
         pix["r"] = pix["S_chi"] / pix["S_zeta"]
         pix["D"] = pix["S_zeta"].abs() / (pix["S_zeta"].abs() + pix["S_chi"].abs())
+    # A flat ζ response is no CR tracer, however much flatter its χ response is.
+    pix.loc[pix["S_zeta"].abs() < flat_slope, "D"] = 0.0
+    # Flat in both: D = 0 above, but X traces neither ζ nor FUV (not an FUV tracer).
+    pix["is_flat"] = ((pix["S_zeta"].abs() < flat_slope)
+                      & (pix["S_chi"].abs() < flat_slope)).astype(float)
     bright = pix["value_ref"] >= min_abundance
     matched = (pix["shift_dex"] > 0) & (pix["shift_dex"] <= ambiguous_dex)
     with np.errstate(divide="ignore", invalid="ignore"):
         pix["lin_ratio"] = np.where(bright & matched & (pix["Delta_lin"] > 0),
                                     pix["shift_dex"] / pix["Delta_lin"], np.nan)
-    for col in ("S_chi", "S_zeta", "r", "D"):
+    for col in ("S_chi", "S_zeta", "r", "D", "is_flat"):
         pix.loc[~bright, col] = np.nan
     pix["is_zero"] = pix["shift_dex"] == 0
     pix["is_ambiguous"] = pix["shift_dex"].abs() > ambiguous_dex
@@ -2443,7 +2470,8 @@ def observer_error_table(pixels, ref_cubes, edges, *, min_abundance=1e-15,
         for p in (50, 16, 84):
             agg[f"{name}_{'med' if p == 50 else f'p{p}'}"] = (col, _q(p))
     agg.update(frac_zero=("is_zero", "mean"), frac_ambiguous=("is_ambiguous", "mean"),
-               frac_faint=("is_faint", "mean"), n_cells=("shift_dex", "size"))
+               frac_faint=("is_faint", "mean"), frac_flat=("is_flat", "mean"),
+               n_cells=("shift_dex", "size"))
     table = pix.groupby(["species", "environment"]).agg(**agg).reset_index()
     order = {e["label"]: i for i, e in enumerate(env_info)}
     cells = pix.drop_duplicates(["i_n", "iy", "ix"])

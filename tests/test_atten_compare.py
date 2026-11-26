@@ -455,6 +455,26 @@ def test_observer_error_table():
     assert "steady & low n_H" in ac.observer_table_tex(tab.reset_index())
 
 
+def test_observer_flat_slope_zeroes_d():
+    # KoSens flat_slope: |S_ζ| = 1 here, so a 2-dex threshold makes every cell flat in ζ
+    # (D = 0); S_χ = 0 too, so every observable cell is flat in both (frac_flat = 1).
+    ref_c, att_c = _cubes()
+    pixels = ac.collect_pixels(ref_c, att_c)
+    edges = {"n": ac.parse_axis_edges(2, pixels["n"]), "y": [], "x": []}
+    tab = ac.observer_error_table(pixels, ref_c, edges, flat_slope=2.0)
+    row = tab.set_index(["species", "environment"]).loc[("steady", "low n_H")]
+    assert row["D_med"] == 0 and row["frac_flat"] == 1 and row["S_zeta_med"] == 1
+    default = ac.observer_error_table(pixels, ref_c, edges)
+    assert (default.set_index(["species", "environment"])
+            .loc[("steady", "low n_H"), "frac_flat"] == 0)
+    env = ac.run_workflow(pixels, env_edges={c: ac.parse_axis_edges(2, pixels[c])
+                                             for c in ("n", "y", "x")})["environments"]
+    tab3 = ac.observer_error_table(pixels, ref_c, {c: ac.parse_axis_edges(2, pixels[c])
+                                                   for c in ("n", "y", "x")}, flat_slope=2.0)
+    fig = ac.fig_impact_matrix(tab3, env["environments"], metric="D_med")
+    assert len(fig.data) >= 2 and "pink" in fig.layout.title.text
+
+
 def test_windowed_slope_has_no_staircase_and_matches_nodes():
     # KoSens tests/test_windowed_slope.py: curved log X on 1-dex nodes, interpolated to 0.1 dex.
     nodes = np.arange(-18.0, -12.0)

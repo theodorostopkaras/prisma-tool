@@ -102,6 +102,24 @@ def list_simline_line_keys(simline: dict, idef: str) -> List[str]:
     return sorted(keys, key=natural_line_order)
 
 
+def simline_line_lookup(simline: dict, idef: str) -> Dict[str, Tuple[str, int]]:
+    """Map :func:`list_simline_line_keys` keys (e.g. ``C+(3/2-1/2)``) -> (species, row index).
+
+    For the RGB, spaghetti and probe-ranking selectors. Map fit uses the frequency-tagged
+    :func:`_line_lookup` instead. Rows whose labels print the same share one key; the
+    last row wins, as before the map-fit keys gained a frequency.
+    """
+    out = {}
+    for (species, idf), rows in (simline or {}).get('transitions', {}).items():
+        if idf != idef:
+            continue
+        for row in rows:
+            raw = row.get('transition')
+            if raw:
+                out[spectroscopic_line_key(species, raw)] = (species, int(row['idx']))
+    return out
+
+
 def natural_line_order(key: str) -> list:
     """Sort key grouping by species, then transition numbers numerically.
 

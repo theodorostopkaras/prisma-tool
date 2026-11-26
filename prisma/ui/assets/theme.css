@@ -992,16 +992,28 @@ textarea.kosma-input {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
   margin-bottom: 8px;
+  min-height: 70vh;
 }
 
 @media (max-width: 960px) {
   .load-grid {
     grid-template-columns: 1fr;
+    min-height: 0;
   }
 }
 
+/* Cards share the section height so the page fills the screen. */
 .load-section {
   padding: 16px 18px !important;
+  display: flex;
+  flex-direction: column;
+}
+
+.load-section > .load-card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .load-section-title {
@@ -1255,6 +1267,105 @@ textarea.kosma-input {
   margin-bottom: 0 !important;
 }
 
+/* Collapsed reading panels side by side; an opened one spans the row so its
+   prose and tables keep their full measure. */
+.kosma-details-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--s2) var(--s3);
+  align-items: start;
+  margin-bottom: var(--s3);
+}
+
+.kosma-details-row > .kosma-details { margin-bottom: 0; }
+.kosma-details-row > .kosma-details[open] { grid-column: 1 / -1; }
+
+/* ---- Always-visible control sections ----
+   Titled cards in a wrapping row. The control row inside loses its own
+   card chrome (one box deep) and becomes a dense form grid, overriding the
+   inline flex sizing it carries for its standalone use. */
+.kosma-section-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  width: 100%;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+
+.kosma-section {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.kosma-section-title {
+  padding: 7px 12px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-heading);
+  border-bottom: 1px solid var(--border);
+}
+
+.kosma-section-body {
+  padding: 10px 12px;
+}
+
+.kosma-section-title .ai-step-num {
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  font-size: var(--fs-xs);
+}
+
+.kosma-section-body > * + * {
+  margin-top: 10px;
+}
+
+.kosma-fields {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: var(--s2) var(--s3);
+  align-items: end;
+}
+
+.kosma-field { min-width: 0; }
+.kosma-field.span-2 { grid-column: span 2; }
+.kosma-field.span-full { grid-column: 1 / -1; }
+
+/* Narrow windows: one card per row, fields back to auto-fill. */
+@media (max-width: 1100px) {
+  .kosma-section { grid-column: 1 / -1 !important; }
+  .kosma-fields,
+  .kosma-section-body > .kosma-panel {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)) !important;
+  }
+  .kosma-field.span-2 { grid-column: auto / span 2; }
+}
+
+.kosma-section-body > .kosma-panel {
+  display: grid !important;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: var(--s2) var(--s3);
+  align-items: start !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0;
+  background: transparent !important;
+}
+
+.kosma-section-body > .kosma-panel > div {
+  min-width: 0 !important;
+  margin: 0 !important;
+}
+
+.kosma-section-body > .kosma-panel > div > span.kosma-muted {
+  display: block;
+  margin: 3px 0 0 !important;
+  line-height: 1.35;
+}
+
 /* ---- Typography ---- */
 #app-root h1,
 #app-root h2,
@@ -1338,7 +1449,7 @@ textarea.kosma-input {
 /* ---- Sliders ---- */
 #app-root .rc-slider-mark-text,
 #app-root .dash-slider-mark {
-  font-size: 13px !important;
+  font-size: 15px !important;
   font-weight: 500;
 }
 
@@ -1874,6 +1985,8 @@ body:has(#app-root) [class$="-MenuList"] {
   align-items: start;
 }
 .ai-grid + .ai-field { margin-top: 12px; }
+.ai-step-row { display: flex; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s3); }
+.ai-step-row > .ai-step { flex: 1 1 560px; min-width: 0; margin-bottom: 0; }
 .ai-label { display: block; margin-bottom: 5px; font-size: var(--fs-base); font-weight: 600; }
 .ai-hint-mark { color: var(--text-muted); font-weight: 400; cursor: help; }
 .ai-tracer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

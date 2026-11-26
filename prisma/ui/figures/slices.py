@@ -373,7 +373,7 @@ def fig_spaghetti_plane(plane, slice_idx, contour_entries, idef,
     except (IndexError, TypeError, ValueError):
         slice_token = slice_tokens[0]
 
-    lookup = gf._line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
+    lookup = gf.simline_line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
     names, grids, levels, errors, colors = [], [], [], [], []
     x_plot = y_plot = None
     xdef = ydef = None

@@ -6,7 +6,8 @@ from prisma.ui.styles import (
     _CTRL_BOX, _CTRL_LABEL, _PAGE_INTRO, _RADIO, _SLICE_PANELS_COL_STYLE, _TAB_SEL, _TAB_STYLE
 )
 from prisma.ui.components import (
-    _advanced_details, _choice, _ie_plane_section, _interp_control_row, _interp_error_control_row
+    _choice, _ie_plane_section, _interp_control_row, _interp_error_control_row, _section,
+    _section_row
 )
 
 
@@ -49,8 +50,11 @@ def tab_interp_error():
             ], className='kosma-panel',
             style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
                    'padding': '10px 14px'}),
-            _interp_control_row(prefix='ie-'),
-            _advanced_details('Error metric & display', _interp_error_control_row()),
+            _section_row(
+                _section('Interpolation & resampling', _interp_control_row(prefix='ie-'),
+                         span=6),
+                _section('Error metric & display', _interp_error_control_row(), span=6),
+            ),
             html.Div([_ie_plane_section(p['id']) for p in SLICE_PLANES],
                      id='ie-panels-wrap', style=_SLICE_PANELS_COL_STYLE),
         ]),

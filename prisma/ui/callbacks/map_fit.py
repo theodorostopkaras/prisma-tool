@@ -175,7 +175,7 @@ def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
 )
 def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir, idef,
                    nz, ny, nx, method, chi2_i, chi2_j, fit_options, fit_mode,
-                   plot_theme, grid_colorscale, state, ov_dist, ov_radii, ov_scale, ov_color):
+                   plot_theme, grid_colorscale, store, ov_dist, ov_radii, ov_scale, ov_color):
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     empty = placeholder_fig('Run a map fit', theme=theme)
@@ -203,7 +203,7 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
             state._fit_progress['running'] = False
         err = html.Span(f'\u2717  {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
-        return (err, (state or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
+        return (err, (store or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
                 chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
                 True, {'display': 'none'}, dash.no_update, dash.no_update)
 
@@ -219,7 +219,7 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
                         f'{result.get("output_dir", "")}, but drawing the figures failed: '
                         f'{type(exc).__name__}: {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
-        return (err, (state or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
+        return (err, (store or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
                 chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
                 True, {'display': 'none'}, dash.no_update, dash.no_update)
     ref = result.get('reference_line', '')
@@ -244,7 +244,7 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
         placeholder_fig('No dominant χ² contributor map', theme=theme),
     )
     return (
-        status, (state or 0) + 1,
+        status, (store or 0) + 1,
         figs.get('x', empty), figs.get('y', empty),
         figs.get('z', empty), chi2_fig, dom_fig,
         _chi2_detail_figure(figs, 'kde', 'No KDE (need ≥2 valid pixels per axis)', theme=theme),

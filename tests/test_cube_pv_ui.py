@@ -66,9 +66,14 @@ def test_ppv_overlays_colour_and_align():
         assert c0 != c1
         assert abs(np.max(fig.data[1].y) - np.max(fig.data[0].y) - 0.5) < 1e-6
 
-        opts = spectra.update_cv_ppv_overlay_options(None, td, main, ['/elsewhere/x.fits'])
+        opts, val = spectra.update_cv_file_list(td, None)   # fresh folder: first cube
+        assert len(val) == 1 and val[0] in (main, other)
+        # picks from another folder stay picked and listed after browsing here
+        opts, val = spectra.update_cv_file_list(td, ['/elsewhere/x.fits', other])
         vals = [o['value'] for o in opts]
-        assert other in vals and main not in vals and '/elsewhere/x.fits' in vals
+        assert val == ['/elsewhere/x.fits', other]
+        assert {main, other, '/elsewhere/x.fits'} <= set(vals)
+        assert spectra.split_cv_files(val, None) == ('/elsewhere/x.fits', [other])
 
 
 def test_shown_fit_numbers_stay_auto():

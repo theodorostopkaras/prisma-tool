@@ -53,12 +53,13 @@ def preload_models(paths):
     # Snapshot the globals: other callbacks may reset the pool or, via
     # scan_directory, swap in a new cache while this one is running.
     pool, fmap, cache = state._LOAD_POOL, state._field_map, state._profile_cache
+    grid_species = (state._grid or {}).get('species')
     todo = list(dict.fromkeys(p for p in paths if p and p not in cache))
     if pool is None or len(todo) < _PARALLEL_MIN:
         return
     n_failed = 0
     try:
-        futures = [(p, pool.submit(_read_profiles, p, fmap)) for p in todo]
+        futures = [(p, pool.submit(_read_profiles, p, fmap, grid_species)) for p in todo]
         for i, (path, fut) in enumerate(futures):
             futures[i] = None  # drop the reference so results are not held twice
             try:

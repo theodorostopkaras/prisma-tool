@@ -213,7 +213,10 @@ The **Intensities** tab provides:
 - Three **2-D slice maps** (same planes as Grid slices) for one chosen transition
 - **Line spectrum** — all transitions for the current slider selection
 - Quantities: **K km/s** (`jtemp`), **erg s⁻¹ cm⁻² Hz⁻¹** (`jerg`), or **τ** (`tau`)
-- Same interpolation and x-shift controls as Grid slices
+- Same interpolation and x-shift controls as Grid slices, shown with the contour
+  overlays as always-visible cards in one row above the sub-tabs
+- Sub-tabs **Maps**, **Ratios** and **CO SLED** (class I–III counts from
+  α = (L11-10 + L12-11 + L13-12) / (L5-4 + L6-5 + L7-6))
 
 An optional **overlay line-intensity** directory (attenuated `.smli` files) enables the
 same triple-panel x-shift layout as for HDF5 grid slices.
@@ -300,6 +303,20 @@ gridded here:
   centre ΔRA/ΔDec in arcsec (empty = map centre), radius in arcsec or in pc with
   a distance (empty = half the beam BMAJ). **Clear regions** goes back to the
   brightest pixel.
+- **Several cubes** — **Cubes** in **Load cube** is a multi-select: the first
+  cube picked is the main one, the others are overlays. Browse another folder to
+  add cubes from it (picked cubes stay picked). Each overlay gets its own panel
+  in the map box (panels shrink to fit, one colour scale each, all in the main cube’s sky frame; in **Channel** mode an overlay
+  shows its channel nearest the main channel’s velocity). As CARTA’s matched
+  profiles, each overlay’s spectrum over the *same sky* as the current pixel /
+  region / whole-map selection is overplotted on its own velocity (or frequency)
+  axis, in the colour it has in the PPV volume. Spectra are labelled by species.
+  Clicking or lassoing any panel selects that sky position; region outlines are
+  repeated on every panel. Maps are aligned by their centres (CRVAL2/3), with no
+  reprojection: drawn regions take every overlay pixel whose centre is inside them,
+  and clicked / lasso pixels take the overlay pixel they fall in. A cube with no
+  overlap is named in the spectrum title. Measurements and the fit are of the
+  main cube only.
 
 Point **FITS file or directory** at a single cube or a folder of CLASS exports
 (e.g. the DR21 IRAM ``grid15`` set), or a CASA image cube
@@ -443,6 +460,10 @@ maps. Requires:
 
 - Main grid + line intensities loaded
 
+The controls follow the workflow as numbered cards: **1 Observed maps** (line rows and
+optional N_H map), **2 Model grid**, **3 Fit**, **4 Output and map annotations**, then
+**Run map fit**.
+
 Add one row per observed line (**Add line** / **Remove**). **Add maps…** opens a
 file window that accepts several FITS maps at once; each file becomes its own row
 (blank rows are replaced), and you then pick the **Line** for each:
@@ -534,7 +555,8 @@ are the cleanest CR probes* (line selection).
    per (n_H, χ, ζ) box, the attenuation impact matrix (with f_att and the clump
    column log N_H per box), the scope of each probe (universal / conditional) and
    the **observer error table** (Δ, Δ_lin, S_ζ, S_χ, r, D per box, CSV / LaTeX
-   download). Verdicts: *robust attenuation probe*, *robust, small bias*,
+   download; D = 0 where |S_ζ| < 0.1, as a flat ζ response is no CR tracer;
+   `frac_flat` = share of cells with both |S| < 0.1, pink in the D matrix when > 0.5). Verdicts: *robust attenuation probe*, *robust, small bias*,
    *G0-modulated*, *no response*.
 
 Every cell with a model counts for every species: unmatched cells and cells

@@ -9,13 +9,333 @@ from prisma.constants import (
     SIMLINE_PV_QUANTITY_OPTIONS
 )
 from prisma.ui.styles import (
-    _CTRL_BOX, _CTRL_LABEL, _CUBE_MAP_CFG, _GRAPH_CFG, _NESTED_TAB_SEL, _NESTED_TAB_STYLE,
+    _CUBE_MAP_CFG, _GRAPH_CFG, _NESTED_TAB_SEL, _NESTED_TAB_STYLE,
     _PAGE_INTRO, _RADIO, _SCALE_OPTIONS, _SEG, _TAB_SEL, _TAB_STYLE
 )
 from prisma.ui.figures.base import placeholder_fig
 from prisma.ui.components import (
-    _advanced_details, _choice, _gaussian_guess_panel, _path_browse_row
+    _choice, _field, _fields, _gaussian_guess_panel, _path_browse_row, _section, _section_row
 )
+
+_NOTE = {'fontSize': '12px', 'margin': '0'}
+
+
+def _num(id_, **kw):
+    """Full-width number input of a ``_field``."""
+    return dcc.Input(id=id_, type='number', style={'width': '100%'}, **kw)
+
+
+def _model_spectrum_tab():
+    return dcc.Tab(label='Model spectrum', value='sp-ir',
+                   style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL, children=[
+        html.P('Emission spectrum stored in the model HDF5 '
+               '(Integrated quantities/Spectrum) for the model selected '
+               'with the sliders (IR continuum in Jy, or emerging intensity '
+               'perpendicular to the cloud surface, depending on the model file).',
+               style=_PAGE_INTRO),
+        _section_row(_section('Display', _fields(
+            _field('x axis', _choice(id='ir-x-axis', value='wavelength', options=[
+                {'label': ' Wavelength (µm)', 'value': 'wavelength'},
+                {'label': ' Frequency (GHz)', 'value': 'frequency'},
+            ], **_RADIO)),
+            _field('y scale', _choice(id='ir-y-scale', value='log', options=[
+                {'label': ' log', 'value': 'log'},
+                {'label': ' linear', 'value': 'linear'},
+            ], **_RADIO)),
+            _field('Overlays', dcc.Checklist(id='ir-regimes', value=[], options=[
+                {'label': ' Show spectral regimes (UV … cm)', 'value': 'on'},
+            ], **_RADIO), span=2),
+        ), span=12)),
+        dcc.Loading(type='circle', children=[
+            dcc.Graph(id='plot-ir-spectrum', figure=placeholder_fig(), config=_GRAPH_CFG),
+        ]),
+    ])
+
+
+def _model_pv_tab():
+    return dcc.Tab(label='Model PV', value='sp-simline',
+                   style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL, children=[
+        html.P('Velocity-resolved spectra and position–velocity diagrams from model '
+               'PV FITS cubes (brightness temperature or optical depth), with optional '
+               'observational CLASS MATRIX / cube FITS overlay and multi-Gaussian '
+               'line fitting.',
+               style=_PAGE_INTRO),
+        _section_row(
+            _section('Model line', _fields(
+                _field('Quantity', _choice(id='sp-quantity',
+                                           options=SIMLINE_PV_QUANTITY_OPTIONS,
+                                           value=SIMLINE_DEFAULT_PV_QUANTITY, **_RADIO)),
+                _field('Species', dcc.Dropdown(id='sp-species', options=[], value=None,
+                                               placeholder='Load line intensities…',
+                                               style={'fontSize': '13px'})),
+                _field('Transition(s)', dcc.Dropdown(id='sp-transition', options=[], value=[],
+                                                     multi=True,
+                                                     placeholder='Select species…',
+                                                     style={'fontSize': '13px'}), span=2),
+                _field('Position offsets (arcsec)',
+                       dcc.Input(id='sp-positions', type='text', value='',
+                                 placeholder='empty = spatial mean; e.g. 0, 21, 42',
+                                 style={'width': '100%', 'fontSize': '13px'}), span=2),
+            ), step='1', span=8),
+            _section('PV diagram', _fields(
+                _field('PV Z scale', _choice(id='sp-zscale', options=_SCALE_OPTIONS,
+                                             value='linear', **_RADIO)),
+                _field('PV colormap', dcc.Dropdown(id='sp-colorscale',
+                                                   options=GRID_COLORMAP_OPTIONS,
+                                                   value=DEFAULT_GRID_COLORMAP,
+                                                   style={'fontSize': '13px'})),
+                _field('Position min (arcsec)', _num('sp-pos-min', value=None,
+                                                     placeholder='auto')),
+                _field('Position max (arcsec)', _num('sp-pos-max', value=None,
+                                                     placeholder='auto')),
+            ), step='2', span=4),
+        ),
+        _section_row(
+            _section('Observed spectrum (optional) — FITS cube / CLASS MATRIX', _fields(
+                _field('FITS file path', _path_browse_row(
+                    'obs-fits-path', 'btn-browse-obs-fits',
+                    placeholder='Browse or paste /path/to/cube.fits',
+                    browse_title='Open a file window and pick a FITS cube or CLASS MATRIX file',
+                ), span='full'),
+                _field('HDU index', _num('obs-hdu', value=1, min=0, max=NUM_INPUT_MAX, step=1)),
+                _field('Spectrum selection', dcc.Dropdown(id='obs-row-mode',
+                                                          options=OBS_ROW_OPTIONS, value='peak',
+                                                          style={'fontSize': '13px'}), span=2),
+                _field('Row / pixel index', _num('obs-row-index', value=0, min=0,
+                                                 max=NUM_INPUT_MAX, step=1)),
+                _field('Line core low (km/s)', _num('obs-v-low', value=DEFAULT_OBS_V_LOW,
+                                                    step=0.5)),
+                _field('Line core high (km/s)', _num('obs-v-high', value=DEFAULT_OBS_V_HIGH,
+                                                     step=0.5)),
+                _field('Overlay', dcc.Checklist(id='obs-overlay', options=[
+                    {'label': ' Overlay on model spectrum', 'value': 'on'},
+                ], value=['on'], style={'fontSize': '13px'}), span=2),
+            ), step='3', span=8),
+            _section('Gaussian fit',
+                     _fields(
+                         _field('N Gaussians', _num('obs-n-gauss', value=1, min=1, max=6,
+                                                    step=1)),
+                         _field('Fit', dcc.Checklist(id='obs-fit', options=[
+                             {'label': ' Fit Gaussians (+ continuum)', 'value': 'on'},
+                         ], value=['on'], style={'fontSize': '13px'})),
+                     ),
+                     _gaussian_guess_panel('obs', 1),
+                     step='4', span=4),
+        ),
+        dcc.Loading(id='loading-spectra', type='circle', children=[
+            dcc.Graph(id='plot-sp-spectrum', figure=placeholder_fig(), config=_GRAPH_CFG,
+                      style={'marginBottom': '8px'}),
+            html.Div(id='sp-fit-summary', style={'padding': '0 18px 12px'}),
+            dcc.Graph(id='plot-sp-pv', figure=placeholder_fig(), config=_GRAPH_CFG),
+        ]),
+    ])
+
+
+def _cube_channel_control():
+    return html.Div([
+        html.Div(id='cv-channel-label', children='Load a cube to browse channels',
+                 style={'fontSize': '13px', 'fontWeight': '600', 'marginBottom': '4px'}),
+        html.Div([
+            html.Button('◀', id='cv-chan-prev', n_clicks=0, className='btn btn-ghost btn-sm',
+                        title='Previous channel',
+                        style={'minWidth': '40px', 'marginRight': '10px'}),
+            html.Div(
+                dcc.Slider(id='cv-channel', min=0, max=0, step=1, value=0,
+                           marks={0: '0'}, disabled=True, updatemode='drag',
+                           tooltip={'placement': 'bottom', 'always_visible': False}),
+                style={'flex': '1', 'minWidth': '200px', 'paddingTop': '6px'},
+            ),
+            html.Button('▶', id='cv-chan-next', n_clicks=0, className='btn btn-ghost btn-sm',
+                        title='Next channel',
+                        style={'minWidth': '40px', 'marginLeft': '10px'}),
+        ], style={'display': 'flex', 'alignItems': 'center', 'width': '100%'}),
+    ])
+
+
+def _cube_regions_control():
+    return html.Div([
+        html.P('Draw a box, circle/ellipse or polygon with the map tool bar '
+               '(drag/resize to edit, erase tool to delete); the spectrum is '
+               'the mean over every pixel inside the regions. Or place a '
+               'circle by numbers (empty centre = map centre, empty radius = half beam):',
+               className='kosma-muted', style=_NOTE),
+        _fields(
+            _field('ΔRA (″)', _num('cv-circ-ra', step=1, placeholder='centre')),
+            _field('ΔDec (″)', _num('cv-circ-dec', step=1, placeholder='centre')),
+            _field('Radius', _num('cv-circ-r', min=0, max=NUM_INPUT_MAX,
+                                  placeholder='beam/2')),
+            _field('Unit', _choice(id='cv-circ-unit', options=[
+                {'label': ' arcsec', 'value': 'arcsec'},
+                {'label': ' pc', 'value': 'pc'}], value='arcsec', **_RADIO)),
+            _field('Distance (pc)', _num('cv-circ-dist', min=0, max=NUM_INPUT_MAX,
+                                         placeholder='for pc')),
+            html.Div([
+                html.Button('Add circle', id='cv-add-circle', n_clicks=0,
+                            className='btn btn-ghost btn-sm'),
+                html.Button('Clear regions', id='cv-clear-regions', n_clicks=0,
+                            className='btn btn-danger-ghost btn-sm'),
+            ], className='kosma-field', style={'display': 'flex', 'gap': '8px'}),
+        ),
+    ])
+
+
+def _cube_viewer_tab():
+    return dcc.Tab(label='Cube viewer', value='sp-cube',
+                   style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL, children=[
+        html.P('Interactive view of an observational spectral cube. CLASS/GILDAS '
+               'MATRIX tables are gridded as-is (missing cells stay blank). '
+               'CASA image cubes (``*.image.fits``, ``*.pbcor.fits``, 3-D or 4-D '
+               'with a Stokes axis) load from the image HDU; extra BEAMS tables '
+               'are ignored. Use the channel slider to step through spectral '
+               'planes (Map → Channel), or collapse a moment / peak map. A '
+               'downsampled 3-D position–position–velocity volume sits below, '
+               'with intensity on the colorbar. Spectrum can be a clicked pixel, '
+               'a box/lasso region average, or the mean of every filled cell. '
+               'Pick several cubes (browse other folders to add more): the first is '
+               'the main cube, the others add a map panel and their spectrum over '
+               'the same sky (CARTA-style). '
+               'LINE in the FITS header is ignored — the species label comes from '
+               'the filename and RESTFREQ / RESTFRQ.',
+               style=_PAGE_INTRO),
+        dcc.Store(id='cv-selection', data=None),
+        # split from ``cv-files``: main cube path, overlay paths (map, spectrum, PPV)
+        dcc.Store(id='cv-file', data=None),
+        dcc.Store(id='cv-ppv-overlays', data=[]),
+        dcc.Store(id='cv-g-shown', data=None),  # numbers the last fit wrote into the boxes
+        _section_row(
+            _section('Load cube', _fields(
+                _field('FITS file or directory', _path_browse_row(
+                    'cv-path', 'btn-browse-cv-path',
+                    placeholder='Browse or paste /path/to/cube.fits or folder',
+                    browse_title='Open a file window and pick any FITS cube '
+                                 'in the folder you want to load',
+                ), span='full'),
+                _field('Cubes (first = main, more = overlays)', dcc.Dropdown(
+                    id='cv-files', options=[], value=[], multi=True,
+                    placeholder='Browse or paste a path above…',
+                    style={'fontSize': '13px'}), span=2),
+                _field('HDU', _num('cv-hdu', value=1, min=0, max=NUM_INPUT_MAX, step=1)),
+            ), step='1', span=6),
+            _section('Map and spectrum', _fields(
+                _field('Map', _choice(id='cv-map-metric', options=CUBE_MAP_METRIC_OPTIONS,
+                                      value=DEFAULT_CUBE_MAP_METRIC, **_RADIO)),
+                _field('Spectrum', _choice(id='cv-spec-mode', options=CUBE_SPEC_MODE_OPTIONS,
+                                           value=DEFAULT_CUBE_SPEC_MODE, **_RADIO)),
+                _field('Map Z scale', _choice(id='cv-zscale', options=_SCALE_OPTIONS,
+                                              value='linear', **_SEG)),
+                _field('Colormap', dcc.Dropdown(id='cv-colorscale',
+                                                options=GRID_COLORMAP_OPTIONS,
+                                                value=DEFAULT_GRID_COLORMAP,
+                                                style={'fontSize': '13px'})),
+                _field('Line core low (km/s)', _num('cv-v-low', value=DEFAULT_OBS_V_LOW,
+                                                    step=0.5)),
+                _field('Line core high (km/s)', _num('cv-v-high', value=DEFAULT_OBS_V_HIGH,
+                                                     step=0.5)),
+            ), step='2', span=6),
+        ),
+        _section_row(
+            _section('Gaussian fit',
+                     _fields(
+                         _field('N Gaussians', _num('cv-n-gauss', value=1, min=1, max=6,
+                                                    step=1)),
+                         _field('Fit', dcc.Checklist(id='cv-fit', options=[
+                             {'label': ' Fit Gaussians (+ continuum)', 'value': 'on'},
+                         ], value=['on'], style={'fontSize': '13px'}), span=2),
+                     ),
+                     _gaussian_guess_panel('cv', 1, autofill=True),
+                     step='3', span=6),
+            _section('Line identification', _fields(
+                _field('Spectrum X axis', _choice(id='cv-xaxis', options=CUBE_XAXIS_OPTIONS,
+                                                  value='velocity', **_RADIO)),
+                _field('Line catalog', dcc.Dropdown(id='cv-linecat',
+                                                    options=CUBE_LINECAT_OPTIONS,
+                                                    value=DEFAULT_CUBE_LINECAT,
+                                                    style={'fontSize': '13px'})),
+                _field('Source VLSR (km/s)', _num('cv-v-source', value=0.0, step=0.5)),
+                _field('E_u max (K)', _num('cv-eu-max', value=150.0, min=0,
+                                           max=NUM_INPUT_MAX, step=10)),
+                _field('Markers', dcc.Checklist(id='cv-mark-lines', options=[
+                    {'label': ' Mark lines on spectrum', 'value': 'on'},
+                ], value=['on'], style={'fontSize': '13px'}), span=2),
+            ), step='4', span=6),
+        ),
+        _section_row(
+            _section('Spectral channel', _cube_channel_control(), span=6),
+            _section('Regions', _cube_regions_control(), span=6),
+        ),
+        dcc.Loading(id='loading-cube-viewer', type='circle', children=[
+            html.Div([
+                dcc.Graph(id='plot-cv-map', figure=placeholder_fig(
+                              'Paste a CLASS MATRIX or cube FITS path'),
+                          config=_CUBE_MAP_CFG,
+                          style={'flex': '1', 'minWidth': '0',
+                                 'height': f'{_CV_COL_HEIGHT}px'}),
+                html.Div([
+                    dcc.Graph(id='plot-cv-spectrum',
+                              figure=placeholder_fig('Click a map pixel or select a region'),
+                              config=_GRAPH_CFG,
+                              style={'height': f'{_CV_SPEC_HEIGHT}px', 'flex': 'none'}),
+                    html.Div(id='cv-stats', className='kosma-panel',
+                             style={'padding': '12px 16px', 'marginTop': '8px', 'flex': '1',
+                                    'minHeight': '0', 'overflowY': 'auto'}),
+                ], style={'flex': '1', 'minWidth': '0', 'height': f'{_CV_COL_HEIGHT}px',
+                          'display': 'flex', 'flexDirection': 'column'}),
+            ], style={'display': 'flex', 'gap': '12px', 'alignItems': 'stretch',
+                      'flexWrap': 'wrap'}),
+            # Each figure below has its controls in the card directly above it.
+            dcc.Graph(id='plot-cv-ppv',
+                      figure=placeholder_fig('3-D position–position–velocity volume'),
+                      config=_GRAPH_CFG, style={'height': f'{_CV_PPV_HEIGHT}px'}),
+            _section_row(_section(
+                'Channel maps',
+                _fields(
+                    _field('From (km/s)', _num('cv-chmap-vstart', value=None, step=0.5,
+                                               debounce=True, placeholder='e.g. 20')),
+                    _field('To (km/s)', _num('cv-chmap-vend', value=None, step=0.5,
+                                             debounce=True, placeholder='e.g. 25')),
+                    _field('Bin width (km/s)', _num('cv-chmap-bin', value=1.0, min=0,
+                                                    max=NUM_INPUT_MAX, step=0.1,
+                                                    debounce=True,
+                                                    placeholder='native channels')),
+                ),
+                html.P('Each panel is ∫T dv over its velocity bin; all panels share '
+                       'one colour scale. Leave the bin empty (or below the channel '
+                       'width) for one panel per native channel.',
+                       className='kosma-muted', style=_NOTE),
+                span=12), style={'marginTop': '12px'}),
+            dcc.Graph(id='plot-cv-chmaps',
+                      figure=placeholder_fig(
+                          'Velocity channel maps: enter a velocity range above'),
+                      config=_GRAPH_CFG),
+            _section_row(_section(
+                'PV cut',
+                _fields(
+                    *[_field(lbl, _num(cid, value=None, step=0.1, debounce=True,
+                                       placeholder='auto'))
+                      for lbl, cid in (('Start ΔRA (′)', 'cv-pv-ra0'),
+                                       ('Start ΔDec (′)', 'cv-pv-dec0'),
+                                       ('End ΔRA (′)', 'cv-pv-ra1'),
+                                       ('End ΔDec (′)', 'cv-pv-dec1'))],
+                    _field('Cut width (′)', _num('cv-pv-width', value=0, min=0,
+                                                 max=NUM_INPUT_MAX, step=0.1,
+                                                 debounce=True)),
+                ),
+                html.P('Straight cut between two map offsets (arcmin, as on the map '
+                       'axes); offset 0 is the red dot. Drag the white line or its ends on '
+                       'the map, or draw a new one with the line tool. A width > 0 '
+                       'averages spectra across the cut. Leave empty for a horizontal cut '
+                       'through the map centre. The velocity axis follows the line-core '
+                       'window.',
+                       className='kosma-muted', style=_NOTE),
+                span=12), style={'marginTop': '12px'}),
+            dcc.Graph(id='plot-cv-pvcut',
+                      figure=placeholder_fig('PV cut: load a cube'),
+                      config={**_GRAPH_CFG, 'modeBarButtonsToAdd': ['drawline']}),
+            html.Div(id='cv-line-table', className='kosma-panel',
+                     style={'padding': '14px 18px', 'marginTop': '12px',
+                            'maxHeight': '420px', 'overflowY': 'auto'}),
+        ]),
+    ])
 
 
 def tab_spectra():
@@ -31,484 +351,9 @@ def tab_spectra():
             dcc.Tabs(id='spectra-subtabs', value='sp-simline',
                      style={'marginTop': '4px'},
                      content_style={'paddingTop': '16px'}, children=[
-                dcc.Tab(label='Model spectrum', value='sp-ir',
-                        style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
-                        children=[
-                    html.P('Emission spectrum stored in the model HDF5 '
-                           '(Integrated quantities/Spectrum) for the model selected '
-                           'with the sliders (IR continuum in Jy, or emerging intensity '
-                           'perpendicular to the cloud surface, depending on the model file).',
-                           style=_PAGE_INTRO),
-                    html.Div([
-                        html.Div([
-                            html.Label('x axis', style=_CTRL_LABEL),
-                            _choice(id='ir-x-axis', value='wavelength', options=[
-                                {'label': ' Wavelength (\u00b5m)', 'value': 'wavelength'},
-                                {'label': ' Frequency (GHz)', 'value': 'frequency'},
-                            ], **_RADIO),
-                        ], style=_CTRL_BOX),
-                        html.Div([
-                            html.Label('y scale', style=_CTRL_LABEL),
-                            _choice(id='ir-y-scale', value='log', options=[
-                                {'label': ' log', 'value': 'log'},
-                                {'label': ' linear', 'value': 'linear'},
-                            ], **_RADIO),
-                        ], style=_CTRL_BOX),
-                        html.Div([
-                            html.Label('Overlays', style=_CTRL_LABEL),
-                            dcc.Checklist(id='ir-regimes', value=[], options=[
-                                {'label': ' Show spectral regimes (UV \u2026 cm)',
-                                 'value': 'on'},
-                            ], **_RADIO),
-                        ], style=_CTRL_BOX),
-                    ], className='kosma-panel',
-                        style={'display': 'flex', 'flexWrap': 'wrap', 'marginBottom': '12px'}),
-                    dcc.Loading(type='circle', children=[
-                        dcc.Graph(id='plot-ir-spectrum', figure=placeholder_fig(),
-                                  config=_GRAPH_CFG),
-                    ]),
-                ]),
-                dcc.Tab(label='Model PV', value='sp-simline',
-                        style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
-                        children=[
-            html.P('Velocity-resolved spectra and position–velocity diagrams from model '
-                   'PV FITS cubes (brightness temperature or optical depth), with optional '
-                   'observational CLASS MATRIX / cube FITS overlay and multi-Gaussian '
-                   'line fitting.',
-                   style=_PAGE_INTRO),
-            html.Div([
-                html.Div([
-                    html.Label('Quantity', style=_CTRL_LABEL),
-                    _choice(id='sp-quantity', options=SIMLINE_PV_QUANTITY_OPTIONS,
-                                   value=SIMLINE_DEFAULT_PV_QUANTITY, **_RADIO),
-                ], style={'flex': '1.4', 'minWidth': '220px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Species', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='sp-species', options=[], value=None,
-                                 placeholder='Load line intensities\u2026',
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1', 'minWidth': '140px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Transition(s)', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='sp-transition', options=[], value=[],
-                                 multi=True,
-                                 placeholder='Select species\u2026',
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1.8', 'minWidth': '240px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Position offsets (arcsec)', style=_CTRL_LABEL),
-                    dcc.Input(id='sp-positions', type='text', value='',
-                              placeholder='empty = spatial mean; e.g. 0, 21, 42',
-                              style={'width': '100%', 'fontSize': '13px'}),
-                ], style={'flex': '2', 'minWidth': '220px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('PV Z scale', style=_CTRL_LABEL),
-                    _choice(id='sp-zscale', options=_SCALE_OPTIONS,
-                                   value='linear', **_RADIO),
-                ], style={**_CTRL_BOX, 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('PV colormap', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='sp-colorscale', options=GRID_COLORMAP_OPTIONS,
-                                 value=DEFAULT_GRID_COLORMAP,
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1', 'minWidth': '120px'}),
-            ], className='kosma-panel',
-            style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                   'padding': '10px 14px'}),
-            html.Div([
-                html.Div([
-                    html.Label('PV position min (arcsec)', style=_CTRL_LABEL),
-                    dcc.Input(id='sp-pos-min', type='number', value=None,
-                              placeholder='auto', style={'width': '100%'}),
-                ], style={'flex': '1', 'minWidth': '140px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('PV position max (arcsec)', style=_CTRL_LABEL),
-                    dcc.Input(id='sp-pos-max', type='number', value=None,
-                              placeholder='auto', style={'width': '100%'}),
-                ], style={'flex': '1', 'minWidth': '140px'}),
-            ], style={'display': 'flex', 'alignItems': 'flex-end',
-                      'padding': '0 18px 12px', 'marginBottom': '4px'}),
-            html.Div([
-                html.H4('Observational spectrum (FITS cube / CLASS MATRIX)',
-                        style={'margin': '0 0 8px', 'fontSize': '14px', 'color': 'var(--text)'}),
-                html.Div([
-                    html.Div([
-                        html.Label('FITS file path', style=_CTRL_LABEL),
-                        _path_browse_row(
-                            'obs-fits-path', 'btn-browse-obs-fits',
-                            placeholder='Browse or paste /path/to/cube.fits',
-                            browse_title='Open a file window and pick a FITS cube or CLASS MATRIX file',
-                        ),
-                    ], style={'flex': '3', 'minWidth': '280px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('HDU index', style=_CTRL_LABEL),
-                        dcc.Input(id='obs-hdu', type='number', value=1, min=0, max=NUM_INPUT_MAX, step=1,
-                                  style={'width': '100%'}),
-                    ], style={'flex': '0.6', 'minWidth': '70px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('Spectrum selection', style=_CTRL_LABEL),
-                        dcc.Dropdown(id='obs-row-mode', options=OBS_ROW_OPTIONS,
-                                     value='peak', style={'fontSize': '13px'}),
-                    ], style={'flex': '1.4', 'minWidth': '180px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('Row / pixel index', style=_CTRL_LABEL),
-                        dcc.Input(id='obs-row-index', type='number', value=0, min=0, max=NUM_INPUT_MAX,
-                                  step=1, style={'width': '100%'}),
-                    ], style={'flex': '0.8', 'minWidth': '90px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('N Gaussians', style=_CTRL_LABEL),
-                        dcc.Input(id='obs-n-gauss', type='number', value=1, min=1,
-                                  max=6, step=1, style={'width': '100%'}),
-                    ], style={'flex': '0.7', 'minWidth': '80px'}),
-                ], style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                          'marginBottom': '10px'}),
-                html.Div([
-                    html.Div([
-                        html.Label('Line core low (km/s)', style=_CTRL_LABEL),
-                        dcc.Input(id='obs-v-low', type='number', value=DEFAULT_OBS_V_LOW,
-                                  step=0.5, style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('Line core high (km/s)', style=_CTRL_LABEL),
-                        dcc.Input(id='obs-v-high', type='number', value=DEFAULT_OBS_V_HIGH,
-                                  step=0.5, style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                    html.Div([
-                        dcc.Checklist(id='obs-overlay', options=[
-                            {'label': ' Overlay on model spectrum', 'value': 'on'},
-                        ], value=['on'], style={'fontSize': '13px'}),
-                    ], style={'flex': '1.4', 'minWidth': '200px', 'marginRight': '12px'}),
-                    html.Div([
-                        dcc.Checklist(id='obs-fit', options=[
-                            {'label': ' Fit Gaussians (+ continuum)', 'value': 'on'},
-                        ], value=['on'], style={'fontSize': '13px'}),
-                    ], style={'flex': '1.4', 'minWidth': '200px'}),
-                ], style={'display': 'flex', 'alignItems': 'center', 'flexWrap': 'wrap'}),
-                _advanced_details('Gaussian initial guesses', _gaussian_guess_panel('obs', 1)),
-            ], className='kosma-panel',
-                      style={'padding': '10px 14px', 'marginBottom': '10px'}),
-            dcc.Loading(id='loading-spectra', type='circle', children=[
-                dcc.Graph(id='plot-sp-spectrum', figure=placeholder_fig(), config=_GRAPH_CFG,
-                          style={'marginBottom': '8px'}),
-                html.Div(id='sp-fit-summary', style={'padding': '0 18px 12px'}),
-                dcc.Graph(id='plot-sp-pv', figure=placeholder_fig(), config=_GRAPH_CFG),
-            ]),
-                ]),
-                dcc.Tab(label='Cube viewer', value='sp-cube',
-                        style=_NESTED_TAB_STYLE, selected_style=_NESTED_TAB_SEL,
-                        children=[
-            html.P('Interactive view of an observational spectral cube. CLASS/GILDAS '
-                   'MATRIX tables are gridded as-is (missing cells stay blank). '
-                   'CASA image cubes (``*.image.fits``, ``*.pbcor.fits``, 3-D or 4-D '
-                   'with a Stokes axis) load from the image HDU; extra BEAMS tables '
-                   'are ignored. Use the channel slider to step through spectral '
-                   'planes (Map → Channel), or collapse a moment / peak map. A '
-                   'downsampled 3-D position–position–velocity volume sits below, '
-                   'with intensity on the colorbar. Spectrum can be a clicked pixel, '
-                   'a box/lasso region average, or the mean of every filled cell. '
-                   'LINE in the FITS header is ignored — the species label comes from '
-                   'the filename and RESTFREQ / RESTFRQ.',
-                   style=_PAGE_INTRO),
-            dcc.Store(id='cv-selection', data=None),
-            dcc.Store(id='cv-g-shown', data=None),  # numbers the last fit wrote into the boxes
-            html.Div([
-                html.Div([
-                    html.Label('FITS file or directory', style=_CTRL_LABEL),
-                        _path_browse_row(
-                        'cv-path', 'btn-browse-cv-path',
-                        placeholder='Browse or paste /path/to/cube.fits or folder',
-                        browse_title='Open a file window and pick any FITS cube '
-                                     'in the folder you want to load',
-                    ),
-                ], style={'flex': '2.4', 'minWidth': '260px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Cube', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='cv-file', options=[], value=None,
-                                 placeholder='Browse or paste a path above\u2026',
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '2.2', 'minWidth': '240px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('HDU', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-hdu', type='number', value=1, min=0, max=NUM_INPUT_MAX, step=1,
-                              style={'width': '100%'}),
-                ], style={'flex': '0.5', 'minWidth': '64px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Map', style=_CTRL_LABEL),
-                    _choice(id='cv-map-metric', options=CUBE_MAP_METRIC_OPTIONS,
-                                   value=DEFAULT_CUBE_MAP_METRIC, **_RADIO),
-                ], style={'flex': '1.4', 'minWidth': '200px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Spectrum', style=_CTRL_LABEL),
-                    _choice(id='cv-spec-mode', options=CUBE_SPEC_MODE_OPTIONS,
-                                   value=DEFAULT_CUBE_SPEC_MODE, **_RADIO),
-                ], style={'flex': '1.3', 'minWidth': '180px'}),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                      'padding': '10px 14px', 'marginBottom': '10px'}),
-            html.Div([
-                html.Div([
-                    html.Label('Spectral channel', style=_CTRL_LABEL),
-                    html.Div(id='cv-channel-label',
-                             children='Load a cube to browse channels',
-                             style={'fontSize': '13px', 'fontWeight': '600',
-                                    'marginBottom': '4px'}),
-                    html.Div([
-                        html.Button('◀', id='cv-chan-prev', n_clicks=0,
-                                    className='btn btn-ghost btn-sm',
-                                    title='Previous channel',
-                                    style={'minWidth': '40px', 'marginRight': '10px'}),
-                        html.Div(
-                            dcc.Slider(
-                                id='cv-channel', min=0, max=0, step=1, value=0,
-                                marks={0: '0'}, disabled=True,
-                                updatemode='drag',
-                                tooltip={'placement': 'bottom',
-                                         'always_visible': False},
-                            ),
-                            style={'flex': '1', 'minWidth': '200px',
-                                   'paddingTop': '6px'},
-                        ),
-                        html.Button('▶', id='cv-chan-next', n_clicks=0,
-                                    className='btn btn-ghost btn-sm',
-                                    title='Next channel',
-                                    style={'minWidth': '40px', 'marginLeft': '10px'}),
-                    ], style={'display': 'flex', 'alignItems': 'center',
-                              'width': '100%'}),
-                ], style={'flex': '1', 'minWidth': '280px'}),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end',
-                      'padding': '10px 14px', 'marginBottom': '10px'}),
-            html.Div([
-                html.Div([
-                    html.Label('Line core low (km/s)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-v-low', type='number', value=DEFAULT_OBS_V_LOW,
-                              step=0.5, style={'width': '100%'}),
-                ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Line core high (km/s)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-v-high', type='number', value=DEFAULT_OBS_V_HIGH,
-                              step=0.5, style={'width': '100%'}),
-                ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Map Z scale', style=_CTRL_LABEL),
-                    _choice(id='cv-zscale', options=_SCALE_OPTIONS,
-                                   value='linear', **_SEG),
-                ], style={**_CTRL_BOX, 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Colormap', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='cv-colorscale', options=GRID_COLORMAP_OPTIONS,
-                                 value=DEFAULT_GRID_COLORMAP,
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('N Gaussians', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-n-gauss', type='number', value=1, min=1,
-                              max=6, step=1, style={'width': '100%'}),
-                ], style={'flex': '0.7', 'minWidth': '80px', 'marginRight': '12px'}),
-                html.Div([
-                    dcc.Checklist(id='cv-fit', options=[
-                        {'label': ' Fit Gaussians (+ continuum)', 'value': 'on'},
-                    ], value=['on'], style={'fontSize': '13px', 'marginTop': '22px'}),
-                ], style={'flex': '1.4', 'minWidth': '200px'}),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                      'padding': '10px 14px', 'marginBottom': '10px'}),
-            html.Div(_gaussian_guess_panel('cv', 1, autofill=True), className='kosma-panel',
-                     style={'padding': '10px 14px', 'marginBottom': '10px'}),
-            _advanced_details('Line identification', html.Div([
-                html.Div([
-                    html.Label('Spectrum X axis', style=_CTRL_LABEL),
-                    _choice(id='cv-xaxis', options=CUBE_XAXIS_OPTIONS,
-                                   value='velocity', **_RADIO),
-                ], style={'flex': '1.2', 'minWidth': '180px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Line catalog', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='cv-linecat', options=CUBE_LINECAT_OPTIONS,
-                                 value=DEFAULT_CUBE_LINECAT,
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1.4', 'minWidth': '200px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Source VLSR (km/s)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-v-source', type='number', value=0.0,
-                              step=0.5, style={'width': '100%'}),
-                ], style={'flex': '0.9', 'minWidth': '110px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('E_u max (K)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-eu-max', type='number', value=150.0,
-                              min=0, max=NUM_INPUT_MAX, step=10, style={'width': '100%'}),
-                ], style={'flex': '0.8', 'minWidth': '90px', 'marginRight': '12px'}),
-                html.Div([
-                    dcc.Checklist(id='cv-mark-lines', options=[
-                        {'label': ' Mark lines on spectrum', 'value': 'on'},
-                    ], value=['on'], style={'fontSize': '13px', 'marginTop': '22px'}),
-                ], style={'flex': '1.2', 'minWidth': '180px'}),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                      'padding': '10px 14px', 'marginBottom': '10px'})),
-            html.Div([
-                html.Div([
-                    html.Strong('Regions', style={'fontSize': '13px'}),
-                    html.Div('Draw a box, circle/ellipse or polygon with the map tool bar '
-                             '(drag/resize to edit, erase tool to delete); the spectrum is '
-                             'the mean over every pixel inside the regions. Or place a '
-                             'circle by numbers (empty centre = map centre, empty radius = '
-                             'half beam):',
-                             style={'fontSize': '12px', 'opacity': 0.8, 'marginTop': '2px'}),
-                ], style={'flex': '3', 'minWidth': '260px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('ΔRA (″)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-circ-ra', type='number', step=1, placeholder='centre',
-                              style={'width': '100%'}),
-                ], style={'flex': '0.7', 'minWidth': '80px', 'marginRight': '10px'}),
-                html.Div([
-                    html.Label('ΔDec (″)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-circ-dec', type='number', step=1, placeholder='centre',
-                              style={'width': '100%'}),
-                ], style={'flex': '0.7', 'minWidth': '80px', 'marginRight': '10px'}),
-                html.Div([
-                    html.Label('Radius', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-circ-r', type='number', min=0, max=NUM_INPUT_MAX, placeholder='beam/2',
-                              style={'width': '100%'}),
-                ], style={'flex': '0.7', 'minWidth': '80px', 'marginRight': '10px'}),
-                html.Div([
-                    html.Label('Unit', style=_CTRL_LABEL),
-                    _choice(id='cv-circ-unit', options=[
-                        {'label': ' arcsec', 'value': 'arcsec'},
-                        {'label': ' pc', 'value': 'pc'}], value='arcsec', style={'minWidth': '120px'}, **_RADIO),
-                ], style={'marginRight': '10px'}),
-                html.Div([
-                    html.Label('Distance (pc)', style=_CTRL_LABEL),
-                    dcc.Input(id='cv-circ-dist', type='number', min=0, max=NUM_INPUT_MAX,
-                              placeholder='for pc', style={'width': '100%'}),
-                ], style={'flex': '0.9', 'minWidth': '90px', 'marginRight': '10px'}),
-                html.Button('Add circle', id='cv-add-circle', n_clicks=0,
-                            className='btn btn-ghost btn-sm', style={'marginRight': '8px'}),
-                html.Button('Clear regions', id='cv-clear-regions', n_clicks=0,
-                            className='btn btn-danger-ghost btn-sm'),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                      'padding': '10px 14px', 'marginBottom': '10px'}),
-            dcc.Loading(id='loading-cube-viewer', type='circle', children=[
-                html.Div([
-                    dcc.Graph(id='plot-cv-map', figure=placeholder_fig(
-                                  'Paste a CLASS MATRIX or cube FITS path'),
-                              config=_CUBE_MAP_CFG,
-                              style={'flex': '1', 'minWidth': '0',
-                                     'height': f'{_CV_COL_HEIGHT}px'}),
-                    html.Div([
-                        dcc.Graph(id='plot-cv-spectrum',
-                                  figure=placeholder_fig(
-                                      'Click a map pixel or select a region'),
-                                  config=_GRAPH_CFG,
-                                  style={'height': f'{_CV_SPEC_HEIGHT}px',
-                                         'flex': 'none'}),
-                        html.Div(id='cv-stats', className='kosma-panel',
-                                 style={'padding': '12px 16px',
-                                        'marginTop': '8px',
-                                        'flex': '1',
-                                        'minHeight': '0',
-                                        'overflowY': 'auto'}),
-                    ], style={'flex': '1', 'minWidth': '0',
-                              'height': f'{_CV_COL_HEIGHT}px',
-                              'display': 'flex',
-                              'flexDirection': 'column'}),
-                ], style={'display': 'flex', 'gap': '12px',
-                          'alignItems': 'stretch', 'flexWrap': 'wrap'}),
-                html.Div([
-                    html.Div([
-                        html.Label('PPV overlay folder', style=_CTRL_LABEL),
-                        _path_browse_row(
-                            'cv-ppv-ovl-path', 'btn-browse-cv-ppv-ovl-path',
-                            placeholder='Empty = same folder as the main cube',
-                            browse_title='Pick any FITS cube in the folder to overlay from',
-                        ),
-                    ], style={'flex': '2', 'minWidth': '260px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('Overlay cubes (one colour each)', style=_CTRL_LABEL),
-                        dcc.Dropdown(id='cv-ppv-overlays', options=[], value=[],
-                                     multi=True,
-                                     placeholder='Pick cubes to overplot…',
-                                     style={'fontSize': '13px'}),
-                    ], style={'flex': '3', 'minWidth': '280px'}),
-                ], className='kosma-panel',
-                   style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                          'padding': '10px 14px', 'marginTop': '12px'}),
-                dcc.Graph(id='plot-cv-ppv',
-                          figure=placeholder_fig(
-                              '3-D position–position–velocity volume'),
-                          config=_GRAPH_CFG,
-                          style={'height': f'{_CV_PPV_HEIGHT}px',
-                                 'marginTop': '12px'}),
-                html.Div([
-                    html.Div([
-                        html.Label('Channel maps from (km/s)', style=_CTRL_LABEL),
-                        dcc.Input(id='cv-chmap-vstart', type='number', value=None,
-                                  step=0.5, debounce=True, placeholder='e.g. 20',
-                                  style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '140px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('to (km/s)', style=_CTRL_LABEL),
-                        dcc.Input(id='cv-chmap-vend', type='number', value=None,
-                                  step=0.5, debounce=True, placeholder='e.g. 25',
-                                  style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                    html.Div([
-                        html.Label('Bin width (km/s)', style=_CTRL_LABEL),
-                        dcc.Input(id='cv-chmap-bin', type='number', value=1.0,
-                                  min=0, max=NUM_INPUT_MAX, step=0.1, debounce=True,
-                                  placeholder='native channels',
-                                  style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                    html.P('Each panel is ∫T dv over its velocity bin; all panels share '
-                           'one colour scale. Leave the bin empty (or below the channel '
-                           'width) for one panel per native channel.',
-                           style={'flex': '3', 'minWidth': '240px', 'margin': '0',
-                                  'fontSize': '12px', 'opacity': '0.75'}),
-                ], className='kosma-panel',
-                   style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                          'padding': '10px 14px', 'marginTop': '12px'}),
-                dcc.Graph(id='plot-cv-chmaps',
-                          figure=placeholder_fig(
-                              'Velocity channel maps: enter a velocity range above'),
-                          config=_GRAPH_CFG,
-                          style={'marginTop': '12px'}),
-                html.Div([
-                    *[html.Div([
-                        html.Label(lbl, style=_CTRL_LABEL),
-                        dcc.Input(id=cid, type='number', value=None, step=0.1,
-                                  debounce=True, placeholder='auto',
-                                  style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '110px', 'marginRight': '12px'})
-                      for lbl, cid in (('PV cut start ΔRA (′)', 'cv-pv-ra0'),
-                                       ('start ΔDec (′)', 'cv-pv-dec0'),
-                                       ('end ΔRA (′)', 'cv-pv-ra1'),
-                                       ('end ΔDec (′)', 'cv-pv-dec1'))],
-                    html.Div([
-                        html.Label('Cut width (′)', style=_CTRL_LABEL),
-                        dcc.Input(id='cv-pv-width', type='number', value=0,
-                                  min=0, max=NUM_INPUT_MAX, step=0.1, debounce=True,
-                                  style={'width': '100%'}),
-                    ], style={'flex': '1', 'minWidth': '100px', 'marginRight': '12px'}),
-                    html.P('Straight cut between two map offsets (arcmin, as on the map '
-                           'axes); offset 0 is the red dot. Drag the white line or its ends on '
-                           'the map, or draw a new one with the line tool. A width > 0 '
-                           'averages spectra '
-                           'across the cut. Leave empty for a horizontal cut through the '
-                           'map centre. The velocity axis follows the line-core window.',
-                           style={'flex': '3', 'minWidth': '240px', 'margin': '0',
-                                  'fontSize': '12px', 'opacity': '0.75'}),
-                ], className='kosma-panel',
-                   style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                          'padding': '10px 14px', 'marginTop': '12px'}),
-                dcc.Graph(id='plot-cv-pvcut',
-                          figure=placeholder_fig('PV cut: load a cube'),
-                          config={**_GRAPH_CFG, 'modeBarButtonsToAdd': ['drawline']},
-                          style={'marginTop': '12px'}),
-                html.Div(id='cv-line-table', className='kosma-panel',
-                         style={'padding': '14px 18px', 'marginTop': '12px',
-                                'maxHeight': '420px', 'overflowY': 'auto'}),
-            ]),
-                ]),
+                _model_spectrum_tab(),
+                _model_pv_tab(),
+                _cube_viewer_tab(),
             ]),
         ]),
     ])

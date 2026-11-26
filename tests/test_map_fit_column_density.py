@@ -124,3 +124,24 @@ def test_attenuated_fit_maps_share_constant_colour_range():
         c, t = figs[a].data[0], figs[f'atten_{a}'].data[0]
         assert (c.zmin, c.zmax) == (t.zmin, t.zmax) == (1.0, 2.0)
     assert 'atten_x' not in gf.fit_result_figures({**const, 'fit_axis_config': {}})
+
+
+def test_every_listed_line_key_resolves():
+    # RGB / spaghetti / probe selectors offer list_simline_line_keys; each must resolve
+    # (regression: they were looked up in the frequency-tagged map-fit lookup).
+    from prisma.core import slice_grids
+    from prisma import state
+    simline = {'transitions': {
+        ('C+', 'jtemp'): [{'idx': 0, 'transition': '1.5--0.5', 'frequency': 1900.5369}],
+        ('CO', 'jtemp'): [{'idx': 0, 'transition': '1--0', 'frequency': 115.2712018}],
+    }}
+    lookup = gf.simline_line_lookup(simline, 'jtemp')
+    keys = gf.list_simline_line_keys(simline, 'jtemp')
+    assert keys and all(k in lookup for k in keys)
+    assert lookup['C+(3/2-1/2)'] == ('C+', 0)
+    old = state._simline
+    state._simline = simline
+    try:
+        assert slice_grids._resolve_simline_line('C+(3/2-1/2)', 'jtemp') == ('C+', 0)
+    finally:
+        state._simline = old

@@ -166,3 +166,17 @@ Paths under `prisma/`; the science modules below live in `prisma/core/`.
 | `map_fit.py`, `map_fit_extras.py` | Fit observed FITS maps to the grid |
 | `obs_spectrum_fits.py`, `cube_viewer.py` | Observed spectra, cube viewer |
 | `plot_style.py`, `ui/assets/theme.css` | Figure fonts, design system |
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `theodorostopkaras/prisma-tool`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: root `GLOSSARY.md` + `docs/adr/` (created lazily). See `docs/agents/domain.md`.

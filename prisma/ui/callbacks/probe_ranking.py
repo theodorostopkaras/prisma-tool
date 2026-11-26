@@ -303,7 +303,7 @@ def handle_probe_ranking(n_clicks, quantity, tracers, include_ratios, idef,
     State('pr-state', 'data'),
     prevent_initial_call=True,
 )
-def poll_probe_ranking_progress(_n, state):
+def poll_probe_ranking_progress(_n, store):
     snap = _probe_snapshot()
     pct = int(round(100.0 * float(snap.get('frac') or 0.0)))
     fill = {'width': f'{pct}%'}
@@ -325,12 +325,12 @@ def poll_probe_ranking_progress(_n, state):
     if snap.get('error'):
         err = html.Span(f'\u2717  {snap["error"]}',
                         style={'color': '#d62728', 'fontWeight': '600'})
-        return fill, label, wrap, True, err, (state or 0) + 1, False
+        return fill, label, wrap, True, err, (store or 0) + 1, False
 
     ranking = (state._probe_results or {}).get('ranking') or {}
     status = _probe_ranked_status(ranking) if ranking else html.Span(
         'Ranking finished.', className='kosma-muted')
-    return {'width': '100%'}, '100%  ·  Done', wrap, True, status, (state or 0) + 1, False
+    return {'width': '100%'}, '100%  ·  Done', wrap, True, status, (store or 0) + 1, False
 
 
 @app.callback(

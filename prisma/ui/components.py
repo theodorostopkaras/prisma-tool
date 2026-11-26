@@ -24,7 +24,8 @@ from prisma.ui.styles import (
 )
 from prisma.ui.figures.base import _G3D_AXES, placeholder_fig
 from prisma.ui.docs_panel import (
-    _ai_card, _ai_field, _ai_graph, _ai_number, _ai_options, _AI_ROW, _ai_text, _doc_details
+    _ai_card, _ai_field, _ai_graph, _ai_number, _ai_options, _AI_ROW, _ai_text, _details_row,
+    _doc_details
 )
 
 
@@ -213,6 +214,40 @@ def _advanced_details(summary, *children):
         className='kosma-details',
         open=False,
     )
+
+
+def _section(title, *children, span=6, cols=None, step=None):
+    """Always-visible titled control card; several sit side by side in ``_section_row``.
+
+    Rows share one 12-column grid so card edges line up from row to row: ``span`` is the
+    card's width in those columns, ``cols`` the number of field columns inside it
+    (default ``span // 2``, so fields line up across cards too). ``step`` numbers the
+    card when the cards form a workflow (load → set up → run).
+    """
+    head = [html.Span(step, className='ai-step-num'), title] if step else title
+    return html.Section(
+        [html.Div(head, className='kosma-section-title'),
+         html.Div(list(children), className='kosma-section-body')],
+        className='kosma-section',
+        style={'gridColumn': f'span {span}', '--cols': str(cols or max(1, span // 2))},
+    )
+
+
+def _section_row(*sections, style=None):
+    """Wrapping row of ``_section`` cards."""
+    return html.Div(list(sections), className='kosma-section-row', style=style)
+
+
+def _field(label, control, span=1, title=None):
+    """Label above one control inside ``_fields``; ``span`` = 2 or 'full' widens it."""
+    cls = {1: 'kosma-field', 2: 'kosma-field span-2'}.get(span, 'kosma-field span-full')
+    return html.Div([html.Label(label, style=_CTRL_LABEL), control], className=cls,
+                    title=title)
+
+
+def _fields(*fields):
+    """Dense grid of ``_field`` cells for a ``_section`` body."""
+    return html.Div(list(fields), className='kosma-fields')
 
 
 def _browse_btn(btn_id, *, title=None):
@@ -444,15 +479,9 @@ def _atten_impact_page():
         ], className='ai-grid'),
     ]))
 
-    thresholds = html.Details([
-        html.Summary('Advanced — shift search and verdict thresholds'),
-        html.Div([
-            html.P('Every cell with a model counts, for every species: unmatched cells and cells '
-                   'below the detection limit enter at Δ = 0 (and R = 0). No species is excluded; '
-                   'the thresholds are labels on numbers, not cuts, and apply instantly.',
-                   className='kosma-muted', style={'margin': '0 0 10px', 'fontSize': '12px'}),
-            _ai_options(
-                'Shift search — needs a new Compute',
+    thresholds = html.Div([
+        _section_row(
+            _section('Shift search — needs a new Compute', html.Div([
                 _ai_field('Scan direction', dcc.Dropdown(id='ai-scan-dir', value='rightward',
                                                          options=X_SHIFT_DIRECTION_OPTIONS,
                                                          clearable=False,
@@ -468,9 +497,9 @@ def _atten_impact_page():
                                                         min=0),
                           'Line intensities only, in grid units (0.1 = 100 mK for a grid in K). '
                           'A cell counts only where every line behind the key clears it in both '
-                          'grids — ratios are judged on their two lines. Blank = no limit.')),
-            _ai_options(
-                'Verdict cascade',
+                          'grids — ratios are judged on their two lines. Blank = no limit.')
+            ], className='ai-grid'), span=6),
+            _section('Verdict cascade', html.Div([
                 _ai_field('Response floor [dex]',
                           _ai_number('ai-response-floor', 0.1, min=0, step=0.05),
                           '|R| below this (0.1 ≈ 26 %) = the line barely responds → “no response”; '
@@ -478,9 +507,14 @@ def _atten_impact_page():
                 _ai_field('ζ error that matters [dex]',
                           _ai_number('ai-min-error', 0.3, min=0, step=0.05),
                           'Is the ζ error worth correcting? 0.3 dex = factor 2. Below → “CR-led, '
-                          'small bias”. Not applied to the Best-CR-probes list.')),
-        ], className='kosma-details-body'),
-    ], className='kosma-details', open=True)
+                          'small bias”. Not applied to the Best-CR-probes list.')
+            ], className='ai-grid'), span=6),
+        ),
+        html.P('Every cell with a model counts, for every species: unmatched cells and cells '
+               'below the detection limit enter at Δ = 0 (and R = 0). No species is excluded; '
+               'the thresholds are labels on numbers, not cuts, and apply instantly.',
+               className='kosma-muted', style={'margin': '-4px 0 12px', 'fontSize': '12px'}),
+    ])
 
     def step_intro(text):
         return html.P(text, style=_PAGE_INTRO)
@@ -488,8 +522,9 @@ def _atten_impact_page():
     breadth = [
         step_intro('Which species move, and where? Species are ranked by their median |Δ| over '
                    'every cell with a model — unmatched and unobservable cells count as 0.'),
-        _doc_details('How to read step 1', 'attenuation_workflow.md', '5. Stage 4'),
-        _doc_details('Good values for step 1', 'attenuation_good_values.md', 'Step 1'),
+        _details_row(
+            _doc_details('How to read step 1', 'attenuation_workflow.md', '5. Stage 4'),
+            _doc_details('Good values for step 1', 'attenuation_good_values.md', 'Step 1')),
         _ai_options(
             'Figure options',
             _ai_field('|Δ| bin edges [dex]', _ai_text('ai-shift-edges', '0.1, 0.3, 0.5, 1.0'),
@@ -515,12 +550,13 @@ def _atten_impact_page():
         step_intro('How wrong is ζ if attenuation is ignored (left), and is the change cosmic '
                    'rays or the radiation field (right)? The two panels rank independently: the '
                    'ideal probe has a large response on a steep row and therefore a small error.'),
-        _doc_details('How to read step 2', 'attenuation_workflow.md', '6. Stage 5'),
-        _doc_details('Reading the error panel, bar by bar', 'probe_margin_explained.md',
-                     '9. The left panel'),
-        _doc_details('Reading the probe plane', 'probe_margin_explained.md',
-                     '13. The right panel'),
-        _doc_details('Good values for step 2', 'attenuation_good_values.md', 'Step 2'),
+        _details_row(
+            _doc_details('How to read step 2', 'attenuation_workflow.md', '6. Stage 5'),
+            _doc_details('Reading the error panel, bar by bar', 'probe_margin_explained.md',
+                         '9. The left panel'),
+            _doc_details('Reading the probe plane', 'probe_margin_explained.md',
+                         '13. The right panel'),
+            _doc_details('Good values for step 2', 'attenuation_good_values.md', 'Step 2')),
         _ai_options(
             'Figure options',
             _ai_field('Probe-plane axes', _choice(
@@ -554,8 +590,9 @@ def _atten_impact_page():
         step_intro('One verdict per species from three questions asked in order — responds, '
                    'CR-led, matters. The first failing question names the verdict. No species '
                    'is excluded.'),
-        _doc_details('How to read step 3', 'attenuation_workflow.md', '7. Stage 6'),
-        _doc_details('Good values and verdicts', 'attenuation_good_values.md', 'Step 3'),
+        _details_row(
+            _doc_details('How to read step 3', 'attenuation_workflow.md', '7. Stage 6'),
+            _doc_details('Good values and verdicts', 'attenuation_good_values.md', 'Step 3')),
         html.Div(id='ai-tally', style={'display': 'flex', 'flexWrap': 'wrap', 'gap': '6px',
                                        'margin': '10px 0 12px'}),
         html.Div([
@@ -664,7 +701,9 @@ def _atten_impact_page():
                    'on and are blank and left out of the ranking.',
                    className='kosma-muted', style={'fontSize': '12px'}),
             html.P('CR dominance D = |S_ζ|/(|S_ζ|+|S_χ|) per species and environment (median over '
-                   'the box, 1-dex windowed slopes): 1 = the line follows ζ only, 0 = χ only. '
+                   'the box, 1-dex windowed slopes): 1 = the line follows ζ only, 0 = χ only; '
+                   'D = 0 where |S_ζ| < 0.1 (a flat ζ response is no CR tracer). Pink: '
+                   'most cells flat in both ζ and χ (insensitive, not an FUV tracer). '
                    'Rows: the largest median D. With “pair with D matrix” the |Δ| matrix below '
                    'uses the same rows.',
                    className='kosma-muted', style={'fontSize': '12px'}),
@@ -692,7 +731,8 @@ def _atten_impact_page():
                    'offsets of Δ in the box. Per box: Δ (grid-'
                    'matched shift, unmatched = 0), its linear form Δ_lin = −R/S_ζ, '
                    'lin_ratio = Δ/Δ_lin (≈ 1 where the linear formula holds), S_ζ, S_χ, '
-                   'r = S_χ/S_ζ and D = |S_ζ|/(|S_ζ|+|S_χ|); medians with 16–84 % ranges in the '
+                   'r = S_χ/S_ζ and D = |S_ζ|/(|S_ζ|+|S_χ|) (0 where |S_ζ| < 0.1); flat = share '
+                   'of cells with both |S| < 0.1; medians with 16–84 % ranges in the '
                    'downloads. Reliable: D ≥ 0.75 and at most half the cells unmatched.',
                    className='kosma-muted', style={'fontSize': '12px'}),
             html.Div([
@@ -760,7 +800,8 @@ def _atten_impact_page():
                'field, and one verdict per tracer — for one density slice or the whole 3-D grid.',
                style=_PAGE_INTRO),
         html.Details([html.Summary('What this page answers'), info], className='kosma-details'),
-        selection, setup,
+        html.Div([selection, setup], className='ai-step-row'),
+        thresholds,
         html.Div([
             html.Button('Compute', id='ai-btn-compute', n_clicks=0, className='btn btn-primary'),
             html.Div(id='ai-status', className='load-status'),
@@ -776,7 +817,6 @@ def _atten_impact_page():
         dcc.Store(id='ai-render', data=0),
         dcc.Store(id='ai-render-3d', data=0),
         dcc.Interval(id='ai-progress-interval', interval=400, disabled=True, n_intervals=0),
-        thresholds,
         html.Div(id='ai-notes'),
         dcc.Tabs(id='ai-subtabs', value='ai-breadth', style={'marginTop': '4px'},
                  content_style={'paddingTop': '16px'}, children=[
@@ -1226,12 +1266,12 @@ def _slider_block(d):
                            'minWidth': '210px', 'marginRight': '24px',
                            'marginBottom': '8px'},
                     children=[
-        html.Label(f'{p["name"]}{unit}', style=_CTRL_LABEL),
+        html.Label(f'{p["name"]}{unit}', style={**_CTRL_LABEL, 'fontSize': '14px'}),
         dcc.Slider(id=f'slider-{d}', min=0, max=1, step=1, value=0, marks={},
                    tooltip={'placement': 'top', 'always_visible': False}),
         html.Div(id=f'slabel-{d}',
                  style={'textAlign': 'center', 'color': p['color'],
-                        'fontSize': '14px', 'marginTop': '2px', 'fontWeight': '600'}),
+                        'fontSize': '16px', 'marginTop': '2px', 'fontWeight': '600'}),
     ])
 
 
@@ -1240,12 +1280,12 @@ def _net_slider_block(d):
     p = PARAM_DEFS[d]
     unit = f'  ({p["unit"]})' if p['unit'] else ''
     return html.Div(id=f'net-slider-wrap-{d}', style={'display': 'none'}, children=[
-        html.Label(f'{p["name"]}{unit}', style=_CTRL_LABEL),
+        html.Label(f'{p["name"]}{unit}', style={**_CTRL_LABEL, 'fontSize': '14px'}),
         dcc.Slider(id=f'net-slider-{d}', min=0, max=1, step=1, value=0, marks={},
                    tooltip={'placement': 'top', 'always_visible': False}),
         html.Div(id=f'net-slabel-{d}',
                  style={'textAlign': 'center', 'color': p['color'],
-                        'fontSize': '14px', 'marginTop': '2px', 'fontWeight': '600'}),
+                        'fontSize': '16px', 'marginTop': '2px', 'fontWeight': '600'}),
     ])
 
 

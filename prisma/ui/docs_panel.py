@@ -50,6 +50,11 @@ def _doc_details(summary, fname, heading=None, open_=False, mathjax=False):
     ], className='kosma-details', open=open_)
 
 
+def _details_row(*details):
+    """Collapsed panels side by side; an opened one takes the full row (CSS)."""
+    return html.Div(list(details), className='kosma-details-row')
+
+
 def _ai_field(label, control, hint):
     """Label + control; the explanation is the tooltip of the ⓘ and of the whole field."""
     return html.Div([

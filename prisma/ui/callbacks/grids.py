@@ -833,9 +833,9 @@ def update_grid_rgb_plots(sp0, sp1, sp2, cf0, cf1, cf2, transitions, extra,
     State('react-species', 'value'),
     prevent_initial_call=True,
 )
-def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
+def handle_chem(n_load, n_clear, directory, recursive, store, cur_species):
     trigger = dash.callback_context.triggered[0]['prop_id'] if dash.callback_context.triggered else ''
-    state = (state or 0)
+    store = (store or 0)
     no_grid_sync = [dash.no_update] * _N_GRID_SYNC
 
     if trigger.startswith('btn-clear-chem'):
@@ -844,7 +844,7 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
         clear_chem_only_grid()
         grid_sync = _empty_grid_sync(loaded=False) if was_chem_only else no_grid_sync
         return (html.Span('Chemistry grid cleared.', style={'color': 'var(--text-muted)'}),
-                state + 1, [], None) + tuple(grid_sync)
+                store + 1, [], None) + tuple(grid_sync)
 
     try:
         ch = scan_chem(directory or '', recursive=bool(recursive))
@@ -852,7 +852,7 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
     except Exception as exc:
         return (html.Span(f'\u2717  {exc}',
                           style={'color': '#d62728', 'fontWeight': '600'}),
-                state + 1, [], None) + tuple(no_grid_sync)
+                store + 1, [], None) + tuple(no_grid_sync)
 
     species = ch['species']
     # Order: common diagnostics first, then the rest alphabetically.
@@ -886,7 +886,7 @@ def handle_chem(n_load, n_clear, directory, recursive, state, cur_species):
         html.Span(f'   {ch["n_files"]} models, {len(species)} species{note}{mode_note}',
                   style={'color': 'var(--text)', 'marginLeft': '10px'}),
     ])
-    return (status, state + 1, opts, value) + tuple(grid_sync)
+    return (status, store + 1, opts, value) + tuple(grid_sync)
 
 
 @app.callback(

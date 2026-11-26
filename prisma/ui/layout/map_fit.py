@@ -7,11 +7,13 @@ from prisma.constants import (
     SIMLINE_MAPFIT_IDEF_OPTIONS
 )
 from prisma.ui.styles import (
-    _CTRL_BOX, _CTRL_LABEL, _GRAPH_CFG, _PAGE_INTRO, _RADIO, _TAB_SEL, _TAB_STYLE
+    _CTRL_LABEL, _GRAPH_CFG, _PAGE_INTRO, _RADIO, _TAB_SEL, _TAB_STYLE
 )
 from prisma.ui.figures.base import placeholder_fig
 from prisma.ui.docs_panel import _doc_details
-from prisma.ui.components import _advanced_details, _choice, _fit_line_row, _path_browse_row
+from prisma.ui.components import (
+    _choice, _field, _fields, _fit_line_row, _path_browse_row, _section, _section_row
+)
 
 
 def tab_map_fit():
@@ -27,55 +29,7 @@ def tab_map_fit():
                    style=_PAGE_INTRO),
             _doc_details('How the fit works: χ² minimum vs Bayesian grid posterior',
                          'map_fit_method.md', mathjax=True),
-            html.Div([
-                html.Div([
-                    html.Label('Intensity units', style=_CTRL_LABEL),
-                    _choice(id='fit-idef', options=SIMLINE_MAPFIT_IDEF_OPTIONS,
-                                   value=SIMLINE_DEFAULT_IDEF, **_RADIO),
-                ], style={'flex': '1.2', 'minWidth': '200px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('3-D grid size (nz \u00d7 ny \u00d7 nx)', style=_CTRL_LABEL),
-                    html.Div([
-                        dcc.Input(id='fit-nz', type='number',
-                                  value=gf.DEFAULT_TARGET_SHAPE_3D[0],
-                                  min=2, max=200, step=1,
-                                  style={'width': '58px', 'padding': '7px 6px',
-                                         'fontSize': '13px', 'border': '1px solid var(--border)',
-                                         'borderRadius': '6px'}),
-                        html.Span(' \u00d7 ', style={'margin': '0 4px', 'color': 'var(--text-muted)'}),
-                        dcc.Input(id='fit-ny', type='number',
-                                  value=gf.DEFAULT_TARGET_SHAPE_3D[1],
-                                  min=2, max=200, step=1,
-                                  style={'width': '58px', 'padding': '7px 6px',
-                                         'fontSize': '13px', 'border': '1px solid var(--border)',
-                                         'borderRadius': '6px'}),
-                        html.Span(' \u00d7 ', style={'margin': '0 4px', 'color': 'var(--text-muted)'}),
-                        dcc.Input(id='fit-nx', type='number',
-                                  value=gf.DEFAULT_TARGET_SHAPE_3D[2],
-                                  min=2, max=200, step=1,
-                                  style={'width': '58px', 'padding': '7px 6px',
-                                         'fontSize': '13px', 'border': '1px solid var(--border)',
-                                         'borderRadius': '6px'}),
-                    ]),
-                ], style={'flex': '1.1', 'minWidth': '200px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Interpolation method', style=_CTRL_LABEL),
-                    dcc.Dropdown(id='fit-method', options=INTERP_METHOD_OPTIONS,
-                                 value=DEFAULT_INTERP_METHOD, clearable=False,
-                                 style={'fontSize': '13px'}),
-                ], style={'flex': '1', 'minWidth': '120px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Output directory', style=_CTRL_LABEL),
-                    _path_browse_row(
-                        'fit-output-dir', 'btn-browse-fit-output',
-                        placeholder='./map_fit_output (default)',
-                        browse_title='Open a folder window and pick where map-fit output is written',
-                    ),
-                ], style={'flex': '2', 'minWidth': '220px'}),
-            ], className='kosma-panel',
-            style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                   'padding': '10px 14px'}),
-            html.Div([
+            _section_row(_section('Observed maps', html.Div([
                 html.Div([
                     html.Label('Line', style=_CTRL_LABEL),
                     html.Label('Observed map (FITS)', style=_CTRL_LABEL),
@@ -106,59 +60,106 @@ def tab_map_fit():
                              'are unaffected.',
                              style={'fontSize': '12px', 'color': 'var(--text-muted)',
                                     'marginTop': '4px'}),
-                ], style={'marginTop': '12px', 'maxWidth': '760px'}),
-            ], className='kosma-panel', style={'padding': '10px 14px'}),
-            html.Div([
-                html.Div([
-                    html.Label('χ² analysis pixel (row, col)', style=_CTRL_LABEL),
-                    html.Div([
-                        dcc.Input(id='fit-chi2-i', type='number', value=98, min=0, max=NUM_INPUT_MAX, step=1,
-                                  style={'width': '64px', 'padding': '7px 6px',
-                                         'fontSize': '13px', 'border': '1px solid var(--border)',
-                                         'borderRadius': '6px'}),
-                        html.Span(', ', style={'margin': '0 4px'}),
-                        dcc.Input(id='fit-chi2-j', type='number', value=48, min=0, max=NUM_INPUT_MAX, step=1,
-                                  style={'width': '64px', 'padding': '7px 6px',
-                                         'fontSize': '13px', 'border': '1px solid var(--border)',
-                                         'borderRadius': '6px'}),
-                    ]),
-                ], style={'flex': '1', 'minWidth': '160px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Label('Fit method', style=_CTRL_LABEL),
-                    _choice(id='fit-mode', options=[
+                ], style={'marginTop': '12px', 'maxWidth': '760px'})
+            ]), step='1', span=12)),
+            _section_row(
+                _section('Model grid', _fields(
+                    _field('Intensity units', _choice(id='fit-idef',
+                                                      options=SIMLINE_MAPFIT_IDEF_OPTIONS,
+                                                      value=SIMLINE_DEFAULT_IDEF, **_RADIO)),
+                    _field('3-D grid size (nz \u00d7 ny \u00d7 nx)',
+                        html.Div([
+                            dcc.Input(id='fit-nz', type='number',
+                                      value=gf.DEFAULT_TARGET_SHAPE_3D[0],
+                                      min=2, max=200, step=1,
+                                      style={'width': '58px', 'padding': '7px 6px',
+                                             'fontSize': '13px', 'border': '1px solid var(--border)',
+                                             'borderRadius': '6px'}),
+                            html.Span(' \u00d7 ', style={'margin': '0 4px', 'color': 'var(--text-muted)'}),
+                            dcc.Input(id='fit-ny', type='number',
+                                      value=gf.DEFAULT_TARGET_SHAPE_3D[1],
+                                      min=2, max=200, step=1,
+                                      style={'width': '58px', 'padding': '7px 6px',
+                                             'fontSize': '13px', 'border': '1px solid var(--border)',
+                                             'borderRadius': '6px'}),
+                            html.Span(' \u00d7 ', style={'margin': '0 4px', 'color': 'var(--text-muted)'}),
+                            dcc.Input(id='fit-nx', type='number',
+                                      value=gf.DEFAULT_TARGET_SHAPE_3D[2],
+                                      min=2, max=200, step=1,
+                                      style={'width': '58px', 'padding': '7px 6px',
+                                             'fontSize': '13px', 'border': '1px solid var(--border)',
+                                             'borderRadius': '6px'}),
+                        ])),
+                    _field('Interpolation method', dcc.Dropdown(
+                        id='fit-method', options=INTERP_METHOD_OPTIONS,
+                        value=DEFAULT_INTERP_METHOD, clearable=False,
+                        style={'fontSize': '13px'})),
+                ), step='2', span=3, cols=1),
+                _section('Fit', _fields(
+                    _field('Fit method', _choice(id='fit-mode', options=[
                         {'label': 'χ² minimum (best grid cell)', 'value': 'chi2'},
                         {'label': 'Bayesian grid posterior (median, 16–84 %)',
                          'value': 'bayes'},
                     ], value='chi2', style={'fontSize': '13px'}),
-                ], style={'flex': '1.4', 'minWidth': '220px', 'marginRight': '12px'},
-                    title='χ² minimum: lowest-χ² grid cell. Bayesian: posterior '
-                          'exp(−χ²/2) × log-uniform prior on the grid; reports the '
-                          'median, σ maps and edge probability. Same errors in both. '
-                          'See “How the fit works” above.'),
-                html.Div([
-                    html.Label('Fit options', style=_CTRL_LABEL),
-                    _choice(multi=True, 
-                        id='fit-options',
-                        options=[
-                            {'label': ' create observed ratios', 'value': 'ratios'},
-                            {'label': ' create model ratios', 'value': 'model_ratios'},
-                            {'label': ' χ² analysis at pixel', 'value': 'chi2'},
-                            {'label': ' uncertainty maps (slow)', 'value': 'unc'},
-                            {'label': ' Δ (attenuation shift): refit with the '
-                                      'attenuated overlay grid',
-                             'value': 'atten'},
-                        ],
-                        value=['ratios', 'model_ratios', 'chi2', 'atten'],
-                        style={'fontSize': '13px'},
-                    ),
-                ], style={'flex': '2', 'minWidth': '260px', 'marginRight': '12px'}),
-                html.Div([
-                    html.Button('Run map fit', id='btn-run-map-fit', n_clicks=0,
-                                className='btn btn-success'),
-                ], style={'flex': '0', 'alignSelf': 'flex-end'}),
-            ], className='kosma-panel',
-            style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                   'padding': '10px 14px'}),
+                        title='χ² minimum: lowest-χ² grid cell. Bayesian: posterior '
+                              'exp(−χ²/2) × log-uniform prior on the grid; reports the '
+                              'median, σ maps and edge probability. Same errors in both. '
+                              'See “How the fit works” above.'),
+                    _field('χ² analysis pixel (row, col)',
+                        html.Div([
+                            dcc.Input(id='fit-chi2-i', type='number', value=98, min=0, max=NUM_INPUT_MAX, step=1,
+                                      style={'width': '64px', 'padding': '7px 6px',
+                                             'fontSize': '13px', 'border': '1px solid var(--border)',
+                                             'borderRadius': '6px'}),
+                            html.Span(', ', style={'margin': '0 4px'}),
+                            dcc.Input(id='fit-chi2-j', type='number', value=48, min=0, max=NUM_INPUT_MAX, step=1,
+                                      style={'width': '64px', 'padding': '7px 6px',
+                                             'fontSize': '13px', 'border': '1px solid var(--border)',
+                                             'borderRadius': '6px'}),
+                        ])),
+                    _field('Fit options',
+                        _choice(multi=True, 
+                            id='fit-options',
+                            options=[
+                                {'label': ' create observed ratios', 'value': 'ratios'},
+                                {'label': ' create model ratios', 'value': 'model_ratios'},
+                                {'label': ' χ² analysis at pixel', 'value': 'chi2'},
+                                {'label': ' uncertainty maps (slow)', 'value': 'unc'},
+                                {'label': ' Δ (attenuation shift): refit with the '
+                                          'attenuated overlay grid',
+                                 'value': 'atten'},
+                            ],
+                            value=['ratios', 'model_ratios', 'chi2', 'atten'],
+                            style={'fontSize': '13px'},
+                        ), span='full'),
+                ), step='3', span=5, cols=2),
+                _section('Output and map annotations', _fields(
+                    _field('Output directory', _path_browse_row(
+                        'fit-output-dir', 'btn-browse-fit-output',
+                        placeholder='./map_fit_output (default)',
+                        browse_title='Open a folder window and pick where map-fit output '
+                                     'is written',
+                    ), span='full'),
+                    _field('Distance (pc)', dcc.Input(
+                        id='fit-ov-dist', type='number', min=0, max=NUM_INPUT_MAX,
+                        debounce=True, placeholder='e.g. 1400', style={'width': '100%'})),
+                    _field('Circle radii (pc)', dcc.Input(
+                        id='fit-ov-radii', type='text', debounce=True,
+                        placeholder='e.g. 0.5, 1', style={'width': '100%'})),
+                    _field('Scale bar (pc)', dcc.Input(
+                        id='fit-ov-scale', type='number', min=0, max=NUM_INPUT_MAX,
+                        debounce=True, style={'width': '100%'})),
+                    _field('Colour', dcc.Input(id='fit-ov-color', type='text', value='red',
+                                               debounce=True, style={'width': '100%'})),
+                ), html.P('Circles of physical radius at the map centre and a scale bar on '
+                          'every fitted map.', className='kosma-muted',
+                          style={'fontSize': '12px', 'margin': '0'}),
+                    step='4', span=4),
+            ),
+            html.Div([
+                html.Button('Run map fit', id='btn-run-map-fit', n_clicks=0,
+                            className='btn btn-success'),
+            ], className='ai-run-bar'),
             html.Div(id='fit-progress-wrap', className='probe-progress',
                      style={'display': 'none'}, children=[
                 html.Div(className='probe-progress-track', children=[
@@ -170,33 +171,6 @@ def tab_map_fit():
             ]),
             dcc.Interval(id='fit-progress-interval', interval=400, disabled=True,
                          n_intervals=0),
-            _advanced_details('Map annotations (circles, scale bar)', html.Div([
-                html.Div([
-                    html.Label('Distance (pc)', style=_CTRL_LABEL),
-                    dcc.Input(id='fit-ov-dist', type='number', min=0, max=NUM_INPUT_MAX, debounce=True,
-                              placeholder='e.g. 1400', style={'width': '110px'}),
-                ], style={**_CTRL_BOX, 'minWidth': '120px'}),
-                html.Div([
-                    html.Label('Circle radii (pc, comma-separated)', style=_CTRL_LABEL),
-                    dcc.Input(id='fit-ov-radii', type='text', debounce=True,
-                              placeholder='e.g. 0.5, 1', style={'width': '160px'}),
-                ], style={**_CTRL_BOX, 'minWidth': '170px'}),
-                html.Div([
-                    html.Label('Scale bar (pc)', style=_CTRL_LABEL),
-                    dcc.Input(id='fit-ov-scale', type='number', min=0, max=NUM_INPUT_MAX, debounce=True,
-                              style={'width': '90px'}),
-                ], style={**_CTRL_BOX, 'minWidth': '100px'}),
-                html.Div([
-                    html.Label('Colour', style=_CTRL_LABEL),
-                    dcc.Input(id='fit-ov-color', type='text', value='red', debounce=True,
-                              style={'width': '80px'}),
-                ], style={**_CTRL_BOX, 'minWidth': '90px'}),
-                html.Div('Circles of physical radius at the map centre and a scale bar '
-                         'on every fitted map.',
-                         style={'fontSize': '12px', 'opacity': 0.8, 'alignSelf': 'center'}),
-            ], className='kosma-panel',
-               style={'display': 'flex', 'alignItems': 'flex-end', 'flexWrap': 'wrap',
-                      'padding': '10px 18px', 'margin': '8px 0'})),
             html.Div(id='fit-available-lines',
                      style={'padding': '0 18px 8px', 'fontSize': '12px', 'color': 'var(--text-muted)'}),
             html.Div(id='fit-status', style={'padding': '0 18px 12px'}),

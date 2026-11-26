@@ -159,7 +159,7 @@ def handle_atten_impact(n_clicks, quantity, tracers, include_ratios, idef, mode,
     State('ai-state', 'data'),
     prevent_initial_call=True,
 )
-def poll_atten_impact_progress(_n, state):
+def poll_atten_impact_progress(_n, store):
     snap = _probe_snapshot(state._atten_progress)
     pct = int(round(100.0 * float(snap.get('frac') or 0.0)))
     label = f'{pct}%  ·  {snap["message"]}' if snap.get('message') else f'{pct}%'
@@ -172,12 +172,12 @@ def poll_atten_impact_progress(_n, state):
         state._atten_progress['seen_token'] = snap['token']
     if snap.get('error'):
         err = html.Span(f'✗  {snap["error"]}', style={'color': '#d62728', 'fontWeight': '600'})
-        return {'width': f'{pct}%'}, label, wrap, True, err, (state or 0) + 1, False
+        return {'width': f'{pct}%'}, label, wrap, True, err, (store or 0) + 1, False
     pixels = state._atten_results.get('pixels')
     n_sp = pixels['species'].nunique() if pixels is not None else 0
     status = html.Span(f'Done — {n_sp} tracers, {len(pixels) if pixels is not None else 0} '
                        'cells. Thresholds below now apply instantly.', className='kosma-muted')
-    return {'width': '100%'}, '100%  ·  Done', wrap, True, status, (state or 0) + 1, False
+    return {'width': '100%'}, '100%  ·  Done', wrap, True, status, (store or 0) + 1, False
 
 
 def _ai_val(value, default, cast=float):
@@ -282,7 +282,8 @@ _AI_OBSERVER_COLS = [
     ('Delta_med', 'Δ', 'err'), ('Delta_lin_med', 'Δ_lin', 'err'),
     ('lin_ratio_med', 'lin_ratio', 'err'), ('S_zeta_med', 'S_ζ', 'err'),
     ('S_chi_med', 'S_χ', 'err'), ('r_med', 'r', 'err'), ('D_med', 'D', 'err'),
-    ('frac_zero', 'unmatched', 'pct'), ('f_att', 'f_att', 'err'),
+    ('frac_zero', 'unmatched', 'pct'), ('frac_flat', 'flat', 'pct'),
+    ('f_att', 'f_att', 'err'),
     ('log_N_H', 'log N_H', 'err'), ('reliable', 'Reliable', 'bool'),
 ]
 _AI_RENDER_OUTPUTS = [

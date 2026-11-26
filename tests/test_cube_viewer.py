@@ -624,3 +624,38 @@ def test_pv_cut_matches_spectra_along_cut():
             assert False
         except ValueError:
             pass
+
+
+def test_matched_rows_follow_sky_shift():
+    """Overlay cube centred one pixel (15″) east: same sky → neighbouring overlay pixel."""
+    with tempfile.TemporaryDirectory() as td:
+        p_ref = os.path.join(td, 'dr21_hco+10_grid15.fits')
+        p_ovl = os.path.join(td, 'dr21_hcn10_grid15.fits')
+        _sparse_otf_cube(p_ref)
+        _sparse_otf_cube(p_ovl)
+        dec0 = 42.37888889
+        with fits.open(p_ovl, mode='update') as hl:
+            hl[1].header['CRVAL2'] = 309.75 + 15.0 / 3600.0 / np.cos(np.radians(dec0))
+        ref = cv.load_spectral_cube(p_ref, hdu_index=1, use_cache=False)
+        ovl = cv.load_spectral_cube(p_ovl, hdu_index=1, use_cache=False)
+        np.testing.assert_allclose(cv.sky_shift_arcmin(ref, ovl), (0.25, 0.0), atol=1e-6)
+        centre = cv.nearest_filled_cell(ref, 0.0, 0.0)[2]
+        west = cv.nearest_filled_cell(ovl, -0.25, 0.0)[2]  # overlay frame
+        assert cv.matched_rows(ref, [centre], ovl) == [west]
+        # Region drawn on the reference map selects the same overlay pixel.
+        assert cv.matched_rows(ref, [], ovl, shapes=[cv.circle_shape(0, 0, 0.1)]) == [west]
+        # Overlay sits east, so the reference map's west edge is off it.
+        west_edge = cv.nearest_filled_cell(ref, -0.25, 0.0)[2]
+        assert cv.matched_rows(ref, [west_edge], ovl) == []
+        # Identical maps: whole-map selection maps 1:1.
+        same = cv.matched_rows(ref, range(ref.n_spectra), ref)
+        assert same == list(range(ref.n_spectra))
+
+
+def test_relayout_drops_overlay_shape_copies():
+    """Region outlines repeated on overlay map panels never become user regions."""
+    copy = dict(type='rect', x0=0, x1=1, y0=0, y1=1, xref='x2', yref='y2',
+                name=cv.SHAPE_COPY_NAME)
+    drawn = dict(type='rect', x0=0, x1=1, y0=0, y1=1, xref='x3', yref='y3')
+    out = cv.apply_relayout_shapes({'shapes': [copy, drawn]}, [])
+    assert len(out) == 1 and out[0]['xref'] == 'x' and out[0]['yref'] == 'y'

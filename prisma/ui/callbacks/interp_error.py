@@ -64,10 +64,10 @@ _ie_plane_title_outputs = [Output(f'ie-plane-title-{p["id"]}', 'children')
     State('sp-species', 'value'),
     prevent_initial_call=True,
 )
-def handle_simline(n_load, n_clear, directory, recursive, state,
+def handle_simline(n_load, n_clear, directory, recursive, store,
                    cur_species, cur_ie_species, cur_sp_species):
     trigger = dash.callback_context.triggered[0]['prop_id'] if dash.callback_context.triggered else ''
-    state = (state or 0)
+    store = (store or 0)
     no_grid_sync = [dash.no_update] * _N_GRID_SYNC
 
     if trigger.startswith('btn-clear-simline'):
@@ -80,7 +80,7 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
             _load_hdf5_simline()
         if state._simline:
             msg += '  Using intensities from the loaded HDF5 grid.'
-        return ([html.Span(msg, style={'color': 'var(--text-muted)'}), state + 1]
+        return ([html.Span(msg, style={'color': 'var(--text-muted)'}), store + 1]
                 + _simline_species_ui(state._simline.get('species', []),
                                       cur_species, cur_ie_species, cur_sp_species)
                 + grid_sync)
@@ -90,7 +90,7 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
     except Exception as exc:
         return ([html.Span(f'\u2717  {exc}',
                            style={'color': '#d62728', 'fontWeight': '600'}),
-                state + 1, [], [], [], None, [], None]
+                store + 1, [], [], [], None, [], None]
                 + no_grid_sync)
 
     bootstrapped = bootstrap_grid_from_simline()
@@ -117,7 +117,7 @@ def handle_simline(n_load, n_clear, directory, recursive, state,
         html.Span(f'   {sl["n_files"]} files, {len(sl["species"])} species{pv_note}{note}{mode_note}',
                   style={'color': 'var(--text)', 'marginLeft': '10px'}),
     ])
-    return ([status, state + 1]
+    return ([status, store + 1]
             + _simline_species_ui(sl['species'], cur_species, cur_ie_species, cur_sp_species)
             + grid_sync)
 

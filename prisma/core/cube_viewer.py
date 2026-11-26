@@ -891,6 +891,39 @@ def sky_shift_arcmin(ref: SpectralCube, other: SpectralCube) -> Tuple[float, flo
     return dra * cosd * 60.0, (float(other.crval3_deg) - float(ref.crval3_deg)) * 60.0
 
 
+def matched_rows(ref: SpectralCube, rows: Sequence[int], other: SpectralCube,
+                 shapes: Optional[Sequence[Dict[str, Any]]] = None) -> List[int]:
+    """Rows of ``other`` on the same sky as a selection in ``ref`` (CARTA matched profiles).
+
+    ``other``'s pixel offsets are moved into ``ref``'s frame with
+    :func:`sky_shift_arcmin` (map-centre alignment, no reprojection). Region
+    ``shapes`` (drawn in ``ref``'s arcmin frame) are tested directly on those
+    pixel centres; pixel / lasso / whole-map selections (``rows``) take the
+    nearest ``other`` pixel to each selected ``ref`` pixel, accepted when the
+    ``ref`` pixel centre falls inside that pixel's footprint (≤ step/√2).
+    Returns ``[]`` when the selection is off ``other``'s map.
+    """
+    from dataclasses import replace
+    from scipy.spatial import cKDTree
+
+    dra, ddec = sky_shift_arcmin(ref, other)
+    ra = other.ra_off_deg * 60.0 + dra
+    dec = other.dec_off_deg * 60.0 + ddec
+    if shapes:
+        moved = replace(other, ra_off_deg=ra / 60.0, dec_off_deg=dec / 60.0)
+        hit = rows_in_shapes(moved, shapes)
+        if hit:
+            return hit
+        # region smaller than one ``other`` pixel: fall through to nearest pixel
+    idx = np.asarray([r for r in rows if 0 <= int(r) < ref.n_spectra], dtype=int)
+    if idx.size == 0 or other.n_spectra == 0:
+        return []
+    pts = np.column_stack([ref.ra_off_deg[idx] * 60.0, ref.dec_off_deg[idx] * 60.0])
+    dist, j = cKDTree(np.column_stack([ra, dec])).query(
+        pts, distance_upper_bound=other.grid_step_arcsec / 60.0 / np.sqrt(2.0))
+    return sorted({int(k) for k in j[np.isfinite(dist)]})
+
+
 def rows_in_shapes(cube: SpectralCube, shapes: Sequence[Dict[str, Any]]) -> List[int]:
     """Union of the rows inside every region shape (sorted)."""
     rows: set = set()
@@ -900,6 +933,10 @@ def rows_in_shapes(cube: SpectralCube, shapes: Sequence[Dict[str, Any]]) -> List
         except (KeyError, TypeError, ValueError):
             continue
     return sorted(rows)
+
+
+# ``name`` of the region outlines repeated on overlay map panels (not user regions)
+SHAPE_COPY_NAME = 'cv-overlay-copy'
 
 
 def apply_relayout_shapes(relayout: Dict[str, Any],
@@ -912,7 +949,10 @@ def apply_relayout_shapes(relayout: Dict[str, Any],
     if not relayout:
         return None
     if 'shapes' in relayout:
-        return [dict(sh) for sh in (relayout['shapes'] or [])]
+        # drop the read-only copies drawn on overlay panels; regions drawn on an
+        # overlay panel are already in the main frame, so move them to its axes
+        return [{**sh, 'xref': 'x', 'yref': 'y'} for sh in (relayout['shapes'] or [])
+                if sh.get('name') != SHAPE_COPY_NAME]
     out = [dict(sh) for sh in (shapes or [])]
     changed = False
     for key, val in relayout.items():

@@ -8,7 +8,7 @@ from prisma.constants import (
 )
 from prisma.ui.options import PLOT_THEME_OPTIONS
 from prisma.ui.styles import _CTRL_BOX, _CTRL_LABEL, _SCALE_OPTIONS, _SEG, _XVAR_OPTIONS
-from prisma.ui.components import _choice, _slider_block
+from prisma.ui.components import BUG_REPORT_REPO, _choice, _slider_block
 from prisma.ui.layout.load import tab_load
 from prisma.ui.layout.model_setup import tab_model_setup
 from prisma.ui.layout.profiles import tab_profiles
@@ -176,37 +176,13 @@ def build_layout(default_dir='', recursive=False):
             tab_bug_report(),
         ]),
 
-        # Footer with export options
+        # Footer
         html.Div([
             html.Hr(style={'margin': '16px 0 12px', 'borderColor': 'var(--border)'}),
-            html.Div([
-                html.Div([
-                    html.Span('\u2B07 Export format for camera icon:', 
-                              style={'fontWeight': '600', 'fontSize': '12px',
-                                     'marginRight': '10px', 'color': 'var(--text)'}),
-                    _choice(
-                        id='export-format-selector',
-                        options=[
-                            {'label': ' PNG (raster)', 'value': 'png'},
-                            {'label': ' SVG (vector)', 'value': 'svg'},
-                        ],
-                        value='png',
-                        inline=True,
-                        style={'fontSize': '12px'},
-                        labelStyle={'marginRight': '16px', 'cursor': 'pointer'},
-                        inputStyle={'marginRight': '4px'},
-                    ),
-                ], style={'display': 'flex', 'alignItems': 'center', 'justifyContent': 'center',
-                          'flexWrap': 'wrap', 'gap': '4px'}),
-                html.P([
-                    'Select format above, then click the ',
-                    html.Span('\U0001F4F7', style={'fontSize': '14px'}),
-                    ' camera icon on any plot. ',
-                    html.Span('SVG', style={'fontWeight': '600'}),
-                    ' is vector format \u2014 ideal for papers & easily converted to PDF.',
-                ], style={'color': 'var(--text-muted)', 'fontSize': '12px', 'textAlign': 'center', 'margin': '8px 0 6px'}),
-            ], className='kosma-panel', style={'padding': '10px 14px', 'marginBottom': '10px'}),
-            html.P('PRISMA  \u2014  PDR Results Interactive Simulation Mapping & Analysis',
+            html.P(['PRISMA  \u2014  PDR Results Interactive Simulation Mapping & Analysis'
+                    '  \u00b7  ',
+                    html.A('GitHub', href=BUG_REPORT_REPO, target='_blank',
+                           rel='noopener noreferrer', style={'color': 'var(--accent-ink)'})],
                    style={'color': 'var(--text-muted)', 'fontSize': '11px', 'textAlign': 'center', 'margin': '0 0 6px'}),
         ]),
     ])

@@ -7,7 +7,7 @@ from prisma.ui.styles import (
     _TAB_SEL, _TAB_STYLE
 )
 from prisma.ui.figures.base import placeholder_fig
-from prisma.ui.components import _advanced_details, _choice
+from prisma.ui.components import _choice, _section, _section_row
 
 
 def tab_thermal():
@@ -77,7 +77,7 @@ def tab_thermal():
                        style={'display': 'flex', 'alignItems': 'flex-start',
                               'flexWrap': 'wrap', 'padding': '10px 14px',
                               'marginBottom': '12px'}),
-                    _advanced_details('Channel filtering', html.Div([
+                    _section_row(_section('Channel filtering', html.Div([
                         html.Div([
                             html.Label('Min rate floor [erg s\u207B\u00B9]', style=_CTRL_LABEL),
                             dcc.Input(id='therm-minrate', type='number', value=0,
@@ -104,7 +104,7 @@ def tab_thermal():
                     ], className='kosma-panel',
                        style={'display': 'flex', 'alignItems': 'flex-start',
                               'flexWrap': 'wrap', 'padding': '10px 14px',
-                              'marginBottom': '12px'})),
+                              'marginBottom': '12px'}), span=12)),
                     dcc.Loading(id='loading-thermal-crir', type='circle', children=[
                         dcc.Graph(id='plot-heat-contrib-crir', figure=placeholder_fig(),
                                   config=_GRAPH_CFG, style={'marginBottom': '12px'}),

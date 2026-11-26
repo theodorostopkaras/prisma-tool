@@ -90,19 +90,19 @@ def _probe_pack_cubes(cubes, shape_xyz, phys, orders):
     return out
 
 
-def _probe_report(frac, message, *, error=None, state=None):
-    state = state._probe_progress if state is None else state
+def _probe_report(frac, message, *, error=None, store=None):
+    store = state._probe_progress if store is None else store
     with state._probe_job_lock:
-        state['frac'] = float(min(1.0, max(0.0, frac)))
-        state['message'] = str(message or '')
+        store['frac'] = float(min(1.0, max(0.0, frac)))
+        store['message'] = str(message or '')
         if error is not None:
-            state['error'] = str(error)
+            store['error'] = str(error)
 
 
-def _probe_snapshot(state=None):
-    state = state._probe_progress if state is None else state
+def _probe_snapshot(store=None):
+    store = state._probe_progress if store is None else store
     with state._probe_job_lock:
-        return dict(state)
+        return dict(store)
 
 
 def _copy_probe_grids(grids):
@@ -152,7 +152,7 @@ def _build_probe_grids_3d(
         if overlay and not state._simline_overlay:
             raise RuntimeError('Load the attenuated line-intensity directory as the line-intensity overlay '
                                'on the Load tab.')
-        lookup = gf._line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
+        lookup = gf.simline_line_lookup(state._simline, idef or SIMLINE_DEFAULT_IDEF)
         missing = [n for n in tracers if n not in lookup]
         if missing:
             raise ValueError(
@@ -375,7 +375,7 @@ def _run_probe_ranking_worker(kwargs):
 
 
 def _atten_report(frac, message, *, error=None):
-    _probe_report(frac, message, error=error, state=state._atten_progress)
+    _probe_report(frac, message, error=error, store=state._atten_progress)
 
 
 def run_atten_impact_job(quantity, tracers, include_ratios, slider_values, idef, mode,

@@ -26,120 +26,196 @@ from prisma.ui.figures.base import _axis_style, _base_layout, placeholder_fig
 from prisma.ui.figures.slices import _contour_colorbar
 
 
+_CV_CHANNEL_METRICS = ('channel', 'chan', 'plane')
+
+
+def _cv_map2d(cube, metric_l, v_low, v_high, channel_index):
+    """2-D map of one cube: a channel plane or a collapsed moment / peak map."""
+    if metric_l in _CV_CHANNEL_METRICS:
+        return cv.channel_map(cube, channel_index)
+    lo, hi = _cv_velocity_window(v_low, v_high)
+    return cv.collapse_map(cube, lo, hi, metric=metric_l or DEFAULT_CUBE_MAP_METRIC)
+
+
+def _cv_overlay_channel(cube, ocube, channel_index):
+    """Channel of ``ocube`` at the main cube's channel velocity; None if outside its band."""
+    v0 = float(cube.velocity_kms[cv.clamp_channel(cube, channel_index)])
+    ov = np.asarray(ocube.velocity_kms, float)
+    if not np.isfinite(v0) or not (np.nanmin(ov) <= v0 <= np.nanmax(ov)):
+        return None
+    return int(np.nanargmin(np.abs(ov - v0)))
+
+
+def _cv_panel_grid(n):
+    """(rows, cols) for ``n`` maps in the tall map column: rows first."""
+    rows = int(np.ceil(np.sqrt(n)))
+    return rows, int(np.ceil(n / rows))
+
+
 def fig_cube_map(path, hdu, metric, v_low, v_high, colorscale, zscale,
                  selection=None, spec_mode='pixel', theme='light',
-                 channel_index=None):
-    """Spatial map of a CLASS table or image cube, with selection overlay."""
+                 channel_index=None, overlays=None):
+    """Spatial map of a CLASS table or image cube, with selection overlay.
+
+    ``overlays``: extra cube paths shown as extra panels in the same box, each in
+    the main cube's sky frame (``cv.sky_shift_arcmin``) with its own colour scale.
+    Clicks / lassos on any panel select the main-cube pixel at that sky position;
+    region outlines are repeated (read-only) on every panel.
+    """
     cube, err = _load_cv_cube(path, hdu)
     if cube is None:
         return placeholder_fig(err, theme=theme)
     metric_l = _cv_map_metric(metric)
     try:
-        if metric_l in ('channel', 'chan', 'plane'):
-            map2d = cv.channel_map(cube, channel_index)
-        else:
-            lo, hi = _cv_velocity_window(v_low, v_high)
-            map2d = cv.collapse_map(cube, lo, hi, metric=metric_l or DEFAULT_CUBE_MAP_METRIC)
+        map2d = _cv_map2d(cube, metric_l, v_low, v_high, channel_index)
     except Exception as exc:
         return placeholder_fig(str(exc), theme=theme)
 
     t = _theme_colors(theme)
     unit = cube.intensity_unit or 'K'
-    if metric_l in ('channel', 'chan', 'plane'):
+    if metric_l in _CV_CHANNEL_METRICS:
         z_label = f'I ({unit})'
         z_hover = f'I = %{{z:.4g}} {unit}'
-        cbar_zscale = zscale or 'linear'
     elif metric_l == 'peak':
         z_label = f'Peak T ({unit})'
         z_hover = f'T<sub>peak</sub> = %{{z:.4g}} {unit}'
-        cbar_zscale = zscale or 'linear'
     else:
         z_label = '∫T dv (K km/s)'
         z_hover = '∫T dv = %{z:.4g} K km/s'
-        cbar_zscale = zscale or 'linear'
-    zplot, zmin, zmax = _apply_zscale(map2d, zscale or 'linear')
+    cbar_zscale = zscale or 'linear'
     if zscale == 'log':
         z_label = f'log<sub>10</sub> {z_label}'
         z_hover = 'log<sub>10</sub> = %{z:.4g}'
         cbar_zscale = 'log'
 
-    custom = cv.customdata_stack(cube)
-    heat_kw = dict(
-        x=cube.ra_axis_arcmin,
-        y=cube.dec_axis_arcmin,
-        z=zplot,
-        customdata=custom,
-        colorscale=colorscale or DEFAULT_GRID_COLORMAP,
-        colorbar=_contour_colorbar(z_label, theme=theme, zscale=cbar_zscale,
-                                   compact=False),
-        hoverongaps=False,
-        hovertemplate=(
-            'ΔRA = %{x:.3f}′<br>ΔDec = %{y:.3f}′<br>'
-            f'{z_hover}<br>row = %{{customdata[0]}}<extra></extra>'
-        ),
+    # panels: (label, x axis, y axis, map, customdata); overlays carry no customdata
+    # so a click there falls back to x/y → nearest main-cube cell (same sky).
+    panels = [(cube.species_label or os.path.basename(cube.path),
+               cube.ra_axis_arcmin, cube.dec_axis_arcmin, map2d,
+               cv.customdata_stack(cube))]
+    for opath in [p for p in (overlays or []) if p and p != cube.path]:
+        name = os.path.basename(opath)
+        ocube, oerr = _load_cv_cube(opath, cv.default_hdu_index(opath))
+        if ocube is None:
+            panels.append((f'{name}: {oerr}', None, None, None, None))
+            continue
+        name = ocube.species_label or name
+        ich = channel_index
+        if metric_l in _CV_CHANNEL_METRICS:
+            ich = _cv_overlay_channel(cube, ocube, channel_index)
+            if ich is None:
+                panels.append((f'{name}: channel velocity outside its band',
+                               None, None, None, None))
+                continue
+        try:
+            omap = _cv_map2d(ocube, metric_l, v_low, v_high, ich)
+        except Exception as exc:
+            panels.append((f'{name}: {exc}', None, None, None, None))
+            continue
+        dra, ddec = cv.sky_shift_arcmin(cube, ocube)
+        panels.append((name, ocube.ra_axis_arcmin + dra, ocube.dec_axis_arcmin + ddec,
+                       omap, None))
+
+    n = len(panels)
+    nr, nc = _cv_panel_grid(n)
+    fig = make_subplots(
+        rows=nr, cols=nc,
+        subplot_titles=[p[0] for p in panels] if n > 1 else None,
+        horizontal_spacing=0.2 if nc > 1 else 0.02,
+        vertical_spacing=0.12 if nr > 1 else 0.02,
     )
-    if zmin is not None:
-        heat_kw.update(zmin=zmin, zmax=zmax, zauto=False)
-    fig = go.Figure(go.Heatmap(**heat_kw))
+    ax_style = {k: v for k, v in _axis_style(theme).items()
+                if k not in ('exponentformat', 'showexponent')}
+    for k, (label, xa, ya, z, custom) in enumerate(panels, start=1):
+        r, c = (k - 1) // nc + 1, (k - 1) % nc + 1
+        sfx = '' if k == 1 else str(k)
+        fig.update_xaxes(row=r, col=c, **ax_style, autorange='reversed',
+                         scaleanchor=f'y{sfx}', scaleratio=1, constrain='domain',
+                         exponentformat='none', showexponent='none',
+                         title=dict(text='ΔRA (arcmin)' if r == nr else '',
+                                    font=ps.axis_title_font()))
+        fig.update_yaxes(row=r, col=c, **ax_style, exponentformat='none',
+                         showexponent='none',
+                         title=dict(text='ΔDec (arcmin)' if c == 1 else '',
+                                    font=ps.axis_title_font()))
+        if z is None:
+            continue
+        zplot, zmin, zmax = _apply_zscale(z, zscale or 'linear')
+        cbar = _contour_colorbar(z_label if n == 1 else '', theme=theme,
+                                 zscale=cbar_zscale, compact=False)
+        if n > 1:  # one colour scale per panel, against its right edge
+            xd = fig.layout[f'xaxis{sfx}'].domain
+            yd = fig.layout[f'yaxis{sfx}'].domain
+            cbar.update(x=xd[1] + 0.01, y=0.5 * (yd[0] + yd[1]),
+                        len=yd[1] - yd[0], thickness=10)
+        heat_kw = dict(
+            x=xa, y=ya, z=zplot,
+            colorscale=colorscale or DEFAULT_GRID_COLORMAP,
+            colorbar=cbar,
+            hoverongaps=False,
+            name=label,
+            hovertemplate=(
+                (f'{label}<br>' if n > 1 else '')
+                + 'ΔRA = %{x:.3f}′<br>ΔDec = %{y:.3f}′<br>' + z_hover
+                + ('<br>row = %{customdata[0]}' if custom is not None else '')
+                + '<extra></extra>'
+            ),
+        )
+        if custom is not None:
+            heat_kw['customdata'] = custom
+        if zmin is not None:
+            heat_kw.update(zmin=zmin, zmax=zmax, zauto=False)
+        fig.add_trace(go.Heatmap(**heat_kw), row=r, col=c)
 
     rows = _cv_row_selection(cube, selection, spec_mode)
-    shapes = [{**sh, 'editable': True,
-               'line': {**(sh.get('line') or {}), 'color': cv.region_color(i), 'width': 2}}
-              for i, sh in enumerate((selection or {}).get('shapes') or [])]
+    shapes = []
+    for i, sh in enumerate((selection or {}).get('shapes') or []):
+        line = {**(sh.get('line') or {}), 'color': cv.region_color(i), 'width': 2}
+        shapes.append({**sh, 'xref': 'x', 'yref': 'y', 'editable': True, 'line': line})
+    # read-only copies on the overlay panels; ``cv.apply_relayout_shapes`` drops them
+    copies = [{**sh, 'xref': f'x{k}', 'yref': f'y{k}', 'editable': False,
+               'name': cv.SHAPE_COPY_NAME}
+              for k in range(2, n + 1) for sh in shapes]
     # Whole-map mean uses every filled cell — skip the X overlay (it would cover the map);
     # region masks show their outline instead of per-pixel markers.
     if (rows and not shapes and _cv_spec_mode(spec_mode) != 'mean'
             and len(rows) < cube.n_spectra):
-        fig.add_trace(go.Scatter(
-            x=cube.ra_off_deg[rows] * 60.0,
-            y=cube.dec_off_deg[rows] * 60.0,
-            mode='markers',
-            marker=dict(
-                symbol='x',
-                size=12 if len(rows) == 1 else 8,
-                color='#f8fafc',
-                line=dict(color='#ef4444', width=1.6),
-            ),
-            name='selection',
-            hoverinfo='skip',
-        ))
+        for k in range(1, n + 1):
+            fig.add_trace(go.Scatter(
+                x=cube.ra_off_deg[rows] * 60.0,
+                y=cube.dec_off_deg[rows] * 60.0,
+                mode='markers',
+                marker=dict(
+                    symbol='x',
+                    size=12 if len(rows) == 1 else 8,
+                    color='#f8fafc',
+                    line=dict(color='#ef4444', width=1.6),
+                ),
+                name='selection',
+                hoverinfo='skip',
+            ), row=(k - 1) // nc + 1, col=(k - 1) % nc + 1)
 
     n_fill = cube.n_spectra
     n_tot = cube.ny * cube.nx
     title = (f'{cube.species_label}'
              f'  ·  {n_fill}/{n_tot} cells'
              f'  ·  {cube.grid_step_arcsec:.3g}″ grid')
-    if metric_l in ('channel', 'chan', 'plane'):
+    if n > 1:
+        title = f'{n} maps  ·  {z_label}'
+    if metric_l in _CV_CHANNEL_METRICS:
         title = f'{title}  ·  {cv.channel_label(cube, channel_index)}'
+    fig.update_annotations(font=ps.axis_title_font())
     fig.update_layout(**{
         **_base_layout(theme),
         'height': _CV_COL_HEIGHT,
-        'margin': dict(l=70, r=90, t=58, b=58),
+        'margin': dict(l=70, r=90 if n == 1 else 60, t=58 if n == 1 else 78, b=58),
         'title': dict(text=title, font=ps.title_font(t['title']),
                       x=0.02, xanchor='left'),
-        'xaxis': dict(
-            **{k: v for k, v in _axis_style(theme).items()
-               if k not in ('exponentformat', 'showexponent')},
-            title=dict(text='ΔRA (arcmin)', font=ps.axis_title_font()),
-            autorange='reversed',
-            scaleanchor='y',
-            scaleratio=1,
-            constrain='domain',
-            exponentformat='none',
-            showexponent='none',
-        ),
-        'yaxis': dict(
-            **{k: v for k, v in _axis_style(theme).items()
-               if k not in ('exponentformat', 'showexponent')},
-            title=dict(text='ΔDec (arcmin)', font=ps.axis_title_font()),
-            exponentformat='none',
-            showexponent='none',
-        ),
         'dragmode': 'zoom',
         'clickmode': 'event+select',
-        'uirevision': f'cv-map|{cube.path}',
+        'uirevision': f'cv-map|{cube.path}|{n}',
         'showlegend': False,
-        'shapes': shapes,
+        'shapes': shapes + copies,
         'newshape': dict(line=dict(color='#22c55e', width=2),
                          fillcolor='rgba(34,197,94,0.08)'),
     })
@@ -451,8 +527,13 @@ def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
                       gauss_fwhms=None, gauss_lock=False,
                       xaxis='velocity', line_catalog='local',
                       mark_lines=True, v_source=0.0, eu_max=150.0,
-                      spec_mode='pixel', channel_index=None):
-    """Spectrum of the selected pixel / region, or the mean of the whole map."""
+                      spec_mode='pixel', channel_index=None, overlays=None):
+    """Spectrum of the selected pixel / region, or the mean of the whole map.
+
+    ``overlays``: extra cube paths whose spectrum over the same sky (see
+    ``cv.matched_rows``) is overplotted on its own velocity / frequency axis,
+    in the colour that cube has in the PPV volume (CARTA-style matched profiles).
+    """
     cube, err = _load_cv_cube(path, hdu)
     win, line_rows, line_err = _cv_identify_window_lines(
         cube, line_catalog, v_source, eu_max)
@@ -511,7 +592,7 @@ def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
     fig.add_trace(go.Scatter(
         x=x, y=y, mode='lines',
         line=dict(color='#d62728', width=2.0),
-        name=spec_name,
+        name=f'{cube.species_label or os.path.basename(cube.path)} ({n_pix} px)',
         hovertemplate=x_hover + '<br>T = %{y:.4g} K<extra></extra>',
     ))
     shapes = (selection or {}).get('shapes') or []
@@ -528,6 +609,27 @@ def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
                 name=f'Region {i + 1} ({len(rows_i)} px)',
                 hovertemplate=x_hover + f'<br>Region {i + 1}: ' + 'T = %{y:.4g} K<extra></extra>',
             ))
+
+    unit = cube.intensity_unit or 'K'
+    skipped = []
+    ovl_shapes = shapes if mode != 'mean' else None
+    for i, opath in enumerate(p for p in (overlays or []) if p and p != cube.path):
+        ocube, _oerr = _load_cv_cube(opath, cv.default_hdu_index(opath))
+        orows = [] if ocube is None else cv.matched_rows(cube, rows, ocube, ovl_shapes)
+        ofreq = None if ocube is None else ocube.frequency_ghz
+        if not orows or (use_freq and ofreq is None):
+            skipped.append(os.path.basename(opath))
+            continue
+        ov, oy = cv.extract_spectrum(ocube, orows)
+        oname = f'{ocube.species_label or os.path.basename(opath)} ({len(orows)} px)'
+        if (ocube.intensity_unit or 'K') != unit:
+            oname += f' [{ocube.intensity_unit}]'
+        fig.add_trace(go.Scatter(
+            x=ofreq if use_freq else ov, y=oy, mode='lines',
+            line=dict(color=cv.region_color(i + 1), width=1.6),
+            name=oname,
+            hovertemplate=x_hover + f'<br>{oname}: ' + 'T = %{y:.4g}<extra></extra>',
+        ))
 
     if cube.nchan >= 1:
         ich = cv.clamp_channel(cube, channel_index)
@@ -618,8 +720,9 @@ def fig_cube_spectrum(path, hdu, selection, v_low, v_high, n_gauss, do_fit,
                 showlegend=False,
             ))
 
-    unit = cube.intensity_unit or 'K'
     title = f'{cube.species_label}  ·  {spec_name}'
+    if skipped:
+        title += f'  ·  no overlap: {", ".join(skipped)}'
     fig.update_layout(**{
         **_base_layout(theme),
         'height': _CV_SPEC_HEIGHT,

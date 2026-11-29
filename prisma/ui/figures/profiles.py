@@ -4,6 +4,8 @@ from dash import html
 import plotly.graph_objects as go
 
 from prisma.core import chem_network
+from prisma.core.carbon_budget import carbon_budget
+from prisma.core import ice_composition as ic
 from prisma import plot_style as ps
 from prisma import state
 from prisma.constants import COLORS, DEFAULT_REACT_RANKING
@@ -69,6 +71,57 @@ def fig_cplus_c_co(model, overlay, xvar, xscale, yscale, theme='light',
     return _fig_species(model, overlay, xvar, xscale, yscale,
                         [('C+', COLORS[3]), ('C', COLORS[2]), ('CO', COLORS[0])],
                         'C<sup>+</sup> / C / CO', theme=theme, x_min=x_min)
+
+
+def fig_carbon_budget(model, xvar, xscale, theme='light', x_min=None):
+    """Stacked share of the carbon per carrier vs depth (``core.carbon_budget``).
+
+    The overlay model is not drawn: two stacked budgets on one axis are unreadable.
+    """
+    xv, xl, xt, xr = _xvals(model, xvar, xscale, x_min=x_min)
+    labels, frac = carbon_budget(model.get('dens'), state._grid['species_idx'])
+    if not labels:
+        return placeholder_fig('No carbon-bearing species in this model', theme=theme)
+    fig = go.Figure()
+    for k, (lab, f) in enumerate(zip(labels, frac)):
+        name = lab if lab.startswith('other') else format_species_html(lab)
+        fig.add_trace(go.Scatter(
+            x=xv, y=f, mode='lines', stackgroup='carbon', name=name,
+            line=dict(width=0.5, color=COLORS[k % len(COLORS)]),
+            hovertemplate='%{y:.3f}'))
+    _apply_layout(fig, 'Carbon budget', xl, xt, xr, 'fraction of carbon', 'linear',
+                  theme=theme, uirevision_extra=f'{xvar}|{_parse_x_min(x_min)}|cbudget')
+    fig.update_yaxes(range=[0, 1], autorange=False)
+    return fig
+
+
+def fig_ice_composition_profile(model, xvar, xscale, theme='light', x_min=None):
+    """Stacked number share of every ice (``J``) species vs depth.
+
+    f_i(z) = n_i(z) / Σ_J n_J(z) (``core.ice_composition.ice_fractions`` per depth point);
+    all ice species are drawn, legend ordered by peak share. Overlay not drawn.
+    """
+    xv, xl, xt, xr = _xvals(model, xvar, xscale, x_min=x_min)
+    dens = np.asarray(model.get('dens'), dtype=float)
+    idx = state._grid['species_idx']
+    ices = [s for s in ic.ice_species(list(idx))
+            if dens.ndim == 2 and idx[s] < dens.shape[1]]
+    names, frac, _total = ic.ice_fractions({s: dens[:, idx[s]] for s in ices})
+    if not names or not np.any(np.isfinite(frac)):
+        return placeholder_fig('No ice species in this model', theme=theme)
+    peak = np.nanmax(np.where(np.isfinite(frac), frac, -1.0), axis=1)
+    fig = go.Figure()
+    for k, i in enumerate(np.argsort(-peak, kind='stable')):
+        fig.add_trace(go.Scatter(
+            x=xv, y=frac[i], mode='lines', stackgroup='ice',
+            name=format_species_html(names[i]),
+            line=dict(width=0.5, color=COLORS[k % len(COLORS)]),
+            hovertemplate='%{y:.3g}'))
+    _apply_layout(fig, 'Ice composition', xl, xt, xr, 'fraction of ice (by number)',
+                  'linear', theme=theme,
+                  uirevision_extra=f'{xvar}|{_parse_x_min(x_min)}|icecomp')
+    fig.update_yaxes(range=[0, 1], autorange=False)
+    return fig
 
 
 def fig_custom(model, overlay, xvar, xscale, yscale, sel_species, theme='light',
@@ -478,7 +531,7 @@ def make_profile_plots(values, xvar, xscale, yscale, custom_species, theme='ligh
             bad = placeholder_fig(theme=theme)
         else:
             bad = placeholder_fig('No model file for this parameter combination', theme=theme)
-        return (bad,) * 4
+        return (bad,) * 6
     x_cross = find_h_h2_transition(model, xvar)
     figs = [
         fig_tgas(model, overlay, xvar, xscale, yscale, theme=theme, x_min=x_min),
@@ -486,6 +539,8 @@ def make_profile_plots(values, xvar, xscale, yscale, custom_species, theme='ligh
         fig_cplus_c_co(model, overlay, xvar, xscale, yscale, theme=theme, x_min=x_min),
         fig_custom(model, overlay, xvar, xscale, yscale, custom_species, theme=theme,
                    x_min=x_min),
+        fig_carbon_budget(model, xvar, xscale, theme=theme, x_min=x_min),
+        fig_ice_composition_profile(model, xvar, xscale, theme=theme, x_min=x_min),
     ]
     for f in figs:
         add_h_h2_vline(f, x_cross, theme=theme)

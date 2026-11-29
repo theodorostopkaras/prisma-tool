@@ -63,15 +63,25 @@ either **A_V** or **n_H** (log/linear):
 2. H / H₂ relative abundance (with the H→H₂ transition marked)
 3. C⁺ / C / CO relative abundance
 4. A custom set of species chosen from the dropdown
+5. **Carbon budget** — stacked share of the carbon in each carrier vs depth,
+   f_i = N_C(i) n_i / Σ_j N_C(j) n_j over every carbon-bearing gas and ice (`J`) species
+   (`carbon_budget.py`; N_C = number of ¹²C atoms parsed from the KOSMA-τ name, so
+   ¹³C isotopologues count only their ¹²C). The 8 carriers with the largest peak share
+   are named, the rest summed into *other gas* / *other ices*; Σ f = 1 at every depth.
+   The overlay model is not drawn in this panel.
+6. **Ice composition** — stacked number share of **every** ice (`J`) species vs depth,
+   f_i = n_i / Σ_J n_J (`ice_composition.ice_fractions` at each depth point; same
+   definition as the Grids → Ices maps, but local instead of clump-integrated). Legend
+   ordered by peak share; Σ f = 1 wherever ice exists. Overlay not drawn.
 
 **Heating & cooling** tab:
 
-5. **Heating / cooling balance** — total heating Γ, total cooling Λ, and the
+7. **Heating / cooling balance** — total heating Γ, total cooling Λ, and the
    **cosmic-ray heating** Γ_CR (dashed, highlighted).
-6. **Heating-rate components (all 7)** — H₂ de-excitation, H₂ photodissociation,
+8. **Heating-rate components (all 7)** — H₂ de-excitation, H₂ photodissociation,
    H₂ formation, cosmic rays (drawn thicker), photo-electric, C ionization,
    chemical reactions.
-7. **Cooling-rate components (all 16)** — [OI] 63/44/146 µm, CO, [CII], [CI]
+9. **Cooling-rate components (all 16)** — [OI] 63/44/146 µm, CO, [CII], [CI]
    610/230/370 µm, [SiII], ¹³CO, Lyα, H₂O, gas-grain, OH, [OI] 6300 Å, H₂
    kinetic dissociation.
 
@@ -492,6 +502,11 @@ Output includes fitted n_H, χ, and ζ maps and reduced χ² maps
 (written to the chosen output directory). The derived maps (n_H, χ, ζ, reduced χ²,
 dominant line, Δ) and the single χ² plots are shown three per row (two on narrower
 windows); the multi-panel KDE, corner and contour figures keep a full row.
+The **per-species fit slices** figure (under the species-contour overlay) gives each fitted
+line its own row of three best-fit planes: log₁₀(model) colour, model = obs (solid) and
+obs ± σ (dashed) contours, an open circle at the χ² solution, the line's χ² term and an
+*obs outside model range* flag — a line whose contour misses the circle is the one that
+fails to fit.
 
 **Fit method**: **χ² minimum** (default) reports the lowest-χ² grid cell.
 **Bayesian grid posterior** weights every grid cell by exp(−χ²/2) × a log-uniform prior

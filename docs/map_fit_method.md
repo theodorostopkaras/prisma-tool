@@ -114,6 +114,14 @@ mesh point. MCMC samples the same distribution approximately, so it is not neede
   two-peaked marginal may sit between the peaks, at a value neither solution supports
   (e.g. a low-$n$/high-$\chi$ and a high-$n$/low-$\chi$ branch): the × then lies outside
   the contours.
+- **Find the line that fails with the per-species fit slices.** Under the species-contour
+  overlay, one row per fitted line shows three planes through the χ² best fit (n–χ at the
+  best ζ, ζ–χ at the best n, ζ–n at the best χ). Colour is the model grid, log₁₀(model);
+  the solid line is model = obs, the dashed lines obs ± σ, and the open circle the
+  best fit. A line whose solid contour (or ±σ band) passes through the circle agrees with
+  the solution. One whose contour misses the circle, or that is flagged red *obs outside
+  model range* (the whole grid never reaches the observed value), is the line pulling the
+  fit; its χ² term at the best fit, ((model − obs)/σ)², is in the row title.
 - **The reduced χ² still matters.** The posterior tells you which models fit *best*,
   not whether any of them fits *well*. If χ²_ν ≫ 1, the errors are too small for how
   well the model can match the data, and every σ is underestimated.

@@ -987,17 +987,18 @@ textarea.kosma-input {
 }
 
 /* ---- Load page ---- */
+/* minmax(0, …): a long path must not widen its column (plain 1fr = minmax(auto, 1fr)). */
 .load-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 8px;
-  min-height: 70vh;
+  min-height: 55vh;
 }
 
 @media (max-width: 960px) {
   .load-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     min-height: 0;
   }
 }
@@ -1182,6 +1183,7 @@ textarea.kosma-input {
   margin-top: 8px;
   font-size: 13px;
   min-height: 18px;
+  overflow-wrap: anywhere;
 }
 
 /* No reserved blank line under a card until there is a status to show. */

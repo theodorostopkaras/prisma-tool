@@ -12,7 +12,8 @@ def tab_profiles():
             selected_style=_TAB_SEL, children=[
         html.Div(style={'paddingTop': '10px'}, children=[
             html.P('Gas and dust temperatures plus H/H\u2082, C\u207A/C/CO and custom '
-                   'species abundance profiles vs depth.',
+                   'species abundance profiles vs depth, the carbon budget and the '
+                   'ice composition.',
                    style=_PAGE_INTRO),
             dcc.Loading(id='loading-profiles', type='circle', children=[
                 html.Div([
@@ -40,6 +41,10 @@ def tab_profiles():
                         ], style={'flex': '1', 'minWidth': '0', 'display': 'flex',
                                   'flexDirection': 'column'}),
                     ], style={'display': 'flex', 'gap': '12px'}),
+                    dcc.Graph(id='plot-carbon-budget', figure=placeholder_fig(),
+                              config=_GRAPH_CFG, style={'marginTop': '12px'}),
+                    dcc.Graph(id='plot-ice-composition', figure=placeholder_fig(),
+                              config=_GRAPH_CFG, style={'marginTop': '12px'}),
                 ]),
             ]),
         ]),

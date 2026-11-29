@@ -247,6 +247,10 @@ def tab_map_fit():
                               config=_GRAPH_CFG, style={'width': '100%'}),
                 ], style={'padding': '0 18px', 'marginBottom': '12px'}),
                 html.Div([
+                    dcc.Graph(id='plot-fit-species-fit-slices', figure=placeholder_fig(),
+                              config=_GRAPH_CFG, style={'width': '100%'}),
+                ], style={'padding': '0 18px', 'marginBottom': '12px'}),
+                html.Div([
                     dcc.Graph(id='plot-fit-posterior', figure=placeholder_fig(),
                               config=_GRAPH_CFG, style={'width': '100%'}),
                 ], style={'padding': '0 18px'}),

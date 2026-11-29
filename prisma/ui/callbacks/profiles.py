@@ -13,6 +13,8 @@ from prisma.ui.callbacks.common import _slider_value_inputs
     Output('plot-h-h2', 'figure'),
     Output('plot-cco', 'figure'),
     Output('plot-custom', 'figure'),
+    Output('plot-carbon-budget', 'figure'),
+    Output('plot-ice-composition', 'figure'),
     _slider_value_inputs
     + [Input('xvar-choice', 'value'),
        Input('xscale', 'value'),

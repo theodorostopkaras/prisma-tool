@@ -1900,6 +1900,143 @@ def fig_species_contour_slices(
     return fig
 
 
+def fig_species_fit_slices(
+    chi2_results: dict,
+    grid_dicts_3d: dict,
+    observed_values: dict,
+    observed_errors: dict,
+    *,
+    axis_cfg: dict,
+    theme: str = 'light',
+) -> Any:
+    """
+    Per-species fit diagnostic: one row per fitted species × three best-fit slices.
+
+    Twin of KoSens ``universal_plot_functions._plot_species_fit_slices``. Each panel shows
+    the model grid ``log10(model)`` (per-row colour range = min/max of that species over
+    its three planes; ``obs``/``σ`` = the χ²-analysis pixel or footprint median) on a plane through the χ² best-fit cell
+    (x–y at best z, z–y at best x, z–x at best y; cube shape ``(n_z, n_y, n_x)``), the
+    solid ``model = obs`` contour, dashed ``obs ± σ`` contours (σ = χ² error; ``obs − σ``
+    skipped when ≤ 0) and an open circle at the best fit. The row title carries the
+    species' χ² term at the best fit, ``((model_best − obs)/σ)²`` (capped as in
+    ``map_fit_extras._chi2_contribution``), and an "obs outside model range" flag when the
+    full cube never reaches obs. A species whose contour misses the circle failed to fit.
+    """
+    from plotly.subplots import make_subplots
+    import plotly.graph_objects as go
+    from prisma.core.map_fit_extras import _chi2_contribution
+
+    if not chi2_results or not grid_dicts_3d or not observed_values or not observed_errors:
+        return None
+    species = [
+        sp for sp in (chi2_results.get('valid_species') or [])
+        if sp in observed_values and sp in observed_errors and sp in grid_dicts_3d
+    ]
+    z_raw = _first_present(chi2_results, 'mass_values', 'z_values')
+    if not species or z_raw is None:
+        return None
+    lx = np.log10(np.asarray(chi2_results['x_values'], dtype=float))
+    ly = np.log10(np.asarray(chi2_results['y_values'], dtype=float))
+    lz = np.log10(np.asarray(z_raw, dtype=float))
+    bx = int(chi2_results['best_x_idx'])
+    by = int(chi2_results['best_y_idx'])
+    bz = int(_first_present(chi2_results, 'best_mass_idx', 'best_z_idx') or 0)
+
+    set_x = axis_cfg.get('set_x_name', 'n')
+    set_y = axis_cfg.get('set_y_name', 'FUV')
+    set_z = axis_cfg.get('set_z_name', 'ζ')
+    plane_titles = [f'{set_z} = {_format_axis_value(10 ** lz[bz])}',
+                    f'{set_x} = {10 ** lx[bx]:.2e}', f'{set_y} = {10 ** ly[by]:.2e}']
+    axis_titles = [(set_x, set_y), (set_z, set_y), (set_z, set_x)]
+    t = _fit_theme_colors(theme)
+    line_color = t['font']
+
+    rows = []
+    for sp in species:
+        cube = np.asarray(grid_dicts_3d[sp]['grid'], dtype=float)
+        obs, err = float(observed_values[sp]), float(observed_errors[sp])
+        finite = cube[np.isfinite(cube)]
+        in_range = bool(finite.size and finite.min() <= obs <= finite.max())
+        chi2_i = float(_chi2_contribution(cube[bz, by, bx], obs, err))
+        planes = [
+            (lx, ly, cube[bz, :, :], (lx[bx], ly[by])),
+            (lz, ly, cube[:, :, bx].T, (lz[bz], ly[by])),
+            (lz, lx, cube[:, by, :].T, (lz[bz], lx[bx])),
+        ]
+        rows.append((sp, obs, err, in_range, chi2_i, planes))
+
+    titles = []
+    for sp, obs, err, in_range, chi2_i, _ in rows:
+        head = f'<b>{sp}</b>  obs = {obs:.2e} ± {err:.1e}  χ²ᵢ = {chi2_i:.3g}'
+        if not in_range:
+            head = f'<span style="color:#d62728">{head} — obs outside model range</span>'
+        titles += [plane_titles[0], f'{head}<br>{plane_titles[1]}', plane_titles[2]]
+
+    n_sp = len(rows)
+    fig = make_subplots(
+        rows=n_sp, cols=3, subplot_titles=titles, horizontal_spacing=0.07,
+        vertical_spacing=min(0.12, 0.6 / max(n_sp - 1, 1)) if n_sp > 1 else 0.0,
+    )
+    for i, (sp, obs, err, _in_range, _chi2_i, planes) in enumerate(rows, start=1):
+        with np.errstate(divide='ignore', invalid='ignore'):
+            logm = [np.log10(p[2]) for p in planes]
+        allm = np.concatenate([m.ravel() for m in logm])
+        allm = allm[np.isfinite(allm)]
+        vmin, vmax = (float(allm.min()), float(allm.max())) if allm.size else (0.0, 1.0)
+        dom = fig.layout[f'yaxis{3 * (i - 1) + 1}'].domain
+        fig.layout[f'coloraxis{i}'] = dict(
+            colorscale='Viridis', cmin=vmin, cmax=vmax,
+            colorbar=dict(title=dict(text='log₁₀(model)', side='right'),
+                          y=(dom[0] + dom[1]) / 2, len=dom[1] - dom[0],
+                          x=1.01, thickness=14),
+        )
+        levels = [(lv, 'dash' if lv != obs else 'solid')
+                  for lv in (obs - err, obs, obs + err) if lv > 0]
+        for j, (h, v, plane, (hb, vb)) in enumerate(planes, start=1):
+            r = logm[j - 1]
+            fig.add_trace(go.Heatmap(
+                x=h, y=v, z=np.where(np.isfinite(r), r, np.nan),
+                coloraxis=f'coloraxis{i}',
+                hovertemplate='%{x:.2f}, %{y:.2f}: log₁₀(model) = %{z:.2f}'
+                              f'<extra>{sp}</extra>',
+            ), row=i, col=j)
+            for lv, dash in levels:
+                for path in _extract_contour_paths(h, v, plane, lv):
+                    fig.add_trace(go.Scatter(
+                        x=path[:, 0], y=path[:, 1], mode='lines',
+                        line=dict(color=line_color, width=2, dash=dash),
+                        showlegend=False, hoverinfo='skip',
+                    ), row=i, col=j)
+            fig.add_trace(go.Scatter(
+                x=[hb], y=[vb], mode='markers', showlegend=False,
+                marker=dict(symbol='circle-open', size=13, color=line_color,
+                            line=dict(width=2.5)),
+                hovertemplate='χ² best fit<extra></extra>',
+            ), row=i, col=j)
+            fig.update_xaxes(title_text=f'log₁₀({axis_titles[j - 1][0]})', row=i, col=j,
+                             gridcolor=t['grid'])
+            fig.update_yaxes(title_text=f'log₁₀({axis_titles[j - 1][1]})', row=i, col=j,
+                             gridcolor=t['grid'])
+    for ann in fig.layout.annotations:
+        ann.font = dict(size=11, color=t['font'])
+
+    fig.update_layout(
+        title=dict(
+            text='Per-species fit slices (solid: model = obs, dashed: ±σ, '
+                 'circle: χ² best fit)',
+            x=0.02, xanchor='left', font=ps.title_font(t['title']),
+        ),
+        paper_bgcolor=t['paper_bg'],
+        plot_bgcolor=t['plot_bg'],
+        font=dict(color=t['font']),
+        margin=dict(l=60, r=110, t=90, b=50),
+        autosize=True,
+        height=int(300 * n_sp + 110),
+        showlegend=False,
+    )
+    return fig
+
+
 def chi2_analysis_figures(
     result: dict,
     *,
@@ -1959,6 +2096,11 @@ def chi2_analysis_figures(
         )
         if spaghetti is not None:
             figs['species_contours'] = spaghetti
+        per_species = fig_species_fit_slices(
+            chi2, ctx_grids, obs_vals, obs_errs, axis_cfg=axis_cfg, theme=theme,
+        )
+        if per_species is not None:
+            figs['species_fit_slices'] = per_species
     return figs
 
 

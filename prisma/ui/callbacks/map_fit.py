@@ -145,6 +145,7 @@ def _chi2_detail_figure(figs, key, default_msg, *, theme='light'):
     Output('plot-fit-chi2-z', 'figure'),
     Output('plot-fit-chi2-bars', 'figure'),
     Output('plot-fit-species-contours', 'figure'),
+    Output('plot-fit-species-fit-slices', 'figure'),
     Output('fit-progress-interval', 'disabled', allow_duplicate=True),
     Output('fit-progress-wrap', 'style', allow_duplicate=True),
     Output('fit-progress-fill', 'style', allow_duplicate=True),
@@ -184,11 +185,11 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
     no_bar = (dash.no_update,) * 4
     if not n_clicks:
         return (dash.no_update, dash.no_update, empty, empty, empty, empty, empty, kde_empty,
-                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty) + no_bar
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty) + no_bar
     with state._probe_job_lock:
         if state._fit_progress['running']:
             return (html.Span('A map fit is already running…', className='kosma-muted'),
-                    *(dash.no_update,) * 12, *no_bar)
+                    *(dash.no_update,) * 13, *no_bar)
         state._fit_progress.update(running=True, frac=0.0, message='Starting…', error=None)
 
     opts = fit_options or []
@@ -204,7 +205,7 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
         err = html.Span(f'\u2717  {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
         return (err, (store or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
-                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
                 True, {'display': 'none'}, dash.no_update, dash.no_update)
 
     with state._probe_job_lock:  # before drawing, so a figure error cannot block later fits
@@ -220,7 +221,7 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
                         f'{type(exc).__name__}: {exc}',
                         style={'color': '#d62728', 'fontWeight': '600'})
         return (err, (store or 0) + 1, empty, empty, empty, empty, empty, kde_empty,
-                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
+                chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty, chi2_empty,
                 True, {'display': 'none'}, dash.no_update, dash.no_update)
     ref = result.get('reference_line', '')
     nlines = len(result.get('lines_fitted') or [])
@@ -253,6 +254,8 @@ def handle_map_fit(n_clicks, fit_lines, fit_maps, fit_errors, nh_map, output_dir
         _chi2_detail_figure(figs, 'chi2_z_profile', 'No third-axis χ² profile', theme=theme),
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours (enable χ² analysis)', theme=theme),
+        _chi2_detail_figure(figs, 'species_fit_slices',
+                            'No per-species fit slices (enable χ² analysis)', theme=theme),
         True, {'display': 'block'}, {'width': '100%'}, '100%  ·  Done',
     )
 
@@ -302,6 +305,7 @@ def poll_fit_progress(_n):
     Output('plot-fit-chi2-z', 'figure', allow_duplicate=True),
     Output('plot-fit-chi2-bars', 'figure', allow_duplicate=True),
     Output('plot-fit-species-contours', 'figure', allow_duplicate=True),
+    Output('plot-fit-species-fit-slices', 'figure', allow_duplicate=True),
     Output('plot-fit-delta-att', 'figure'),
     Output('plot-fit-atten-x', 'figure'),
     Output('plot-fit-atten-y', 'figure'),
@@ -323,7 +327,7 @@ def poll_fit_progress(_n):
 def refresh_fit_figures_on_theme(plot_theme, grid_colorscale, _fit_state,
                                  ov_dist, ov_radii, ov_scale, ov_color):
     if not state._fit_results:
-        return (dash.no_update,) * 20
+        return (dash.no_update,) * 21
     theme = _parse_plot_theme(plot_theme)
     colorscale = _parse_grid_colorscale(grid_colorscale)
     figs = gf.fit_result_figures(state._fit_results, theme=theme, colorscale=colorscale,
@@ -340,6 +344,8 @@ def refresh_fit_figures_on_theme(plot_theme, grid_colorscale, _fit_state,
         _chi2_detail_figure(figs, 'chi2_z_profile', 'No third-axis χ² profile', theme=theme),
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours (enable χ² analysis)', theme=theme),
+        _chi2_detail_figure(figs, 'species_fit_slices',
+                            'No per-species fit slices (enable χ² analysis)', theme=theme),
         figs.get('delta_att', placeholder_fig(
             'No Δ map — load an attenuated line-intensity overlay and tick the Δ option',
             theme=theme)),
@@ -382,6 +388,7 @@ def _fit_map_overlay(dist, radii_text, scale, color):
     Output('plot-fit-chi2-z', 'figure', allow_duplicate=True),
     Output('plot-fit-chi2-bars', 'figure', allow_duplicate=True),
     Output('plot-fit-species-contours', 'figure', allow_duplicate=True),
+    Output('plot-fit-species-fit-slices', 'figure', allow_duplicate=True),
     Output('plot-fit-posterior', 'figure', allow_duplicate=True),
     Input('fit-chi2-i', 'value'),
     Input('fit-chi2-j', 'value'),
@@ -396,7 +403,7 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
     colorscale = _parse_grid_colorscale(grid_colorscale)
     chi2_empty = placeholder_fig('Run a map fit with χ² analysis enabled', theme=theme)
     if not state._fit_results or not state._fit_results.get('chi2_reanalysis'):
-        return (chi2_empty,) * 6
+        return (chi2_empty,) * 7
     if chi2_i is None or chi2_j is None:
         figs = gf.chi2_analysis_figures(state._fit_results, theme=theme, colorscale=colorscale)
     else:
@@ -424,6 +431,8 @@ def refresh_chi2_at_pixel(chi2_i, chi2_j, _fit_state, plot_theme, grid_colorscal
         _chi2_detail_figure(figs, 'chi2_z_profile', 'No third-axis χ² profile', theme=theme),
         _chi2_detail_figure(figs, 'chi2_bars', 'No observed vs model bars', theme=theme),
         _chi2_detail_figure(figs, 'species_contours', 'No species contours at this pixel', theme=theme),
+        _chi2_detail_figure(figs, 'species_fit_slices',
+                            'No per-species fit slices at this pixel', theme=theme),
         gf.fig_posterior_marginals(
             gf.posterior_marginals_at_pixel(
                 state._fit_results, state._fit_results.get('chi2_analysis_pixel')),

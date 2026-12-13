@@ -881,11 +881,11 @@ _FIT_THEMES = {
         font='#333333',
     ),
     'dark': dict(
-        paper_bg='#18181B',
-        plot_bg='#141416',
-        grid='#27272A',
-        title='#FAFAFA',
-        font='#E4E4E7',
+        paper_bg='#11141C',
+        plot_bg='#0E1119',
+        grid='#1F2430',
+        title='#EEF0F5',
+        font='#C9CED9',
     ),
 }
 

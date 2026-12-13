@@ -75,12 +75,15 @@
   /* Shared control height so inputs, buttons and dropdowns line up */
   --ctl-h: 32px;
 
-  --radius: 10px;
-  --radius-sm: 6px;
+  /* Panels 12, controls 8: nested cards (12px padding) get 8 = 12 - 4 inset. */
+  --radius: 12px;
+  --radius-sm: 8px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07);
-  --ring: 0 0 0 3px var(--accent-soft);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.06);
+  --ring: 0 0 0 2px var(--card), 0 0 0 4px var(--accent);
+  /* One easing curve for every transition. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* Brand constants, sampled from prisma_logo.png. Identical in both
      themes -- these are the mark's colours, not the interface's. */
   --ink: #04174B;    /* deep navy, cloud interior */
@@ -98,78 +101,80 @@
   --success: #16a34a;
   --purple: #7c3aed;
   --overlay: #9a6b5a;
-  /* Buttons own their colour so they stay blue in the greyscale dark theme. */
-  --btn-accent: #1560CE;
-  --btn-accent-hover: #0F58BE;
-  --btn-soft: rgba(21, 96, 206, 0.10);
-  --btn-soft-hover: rgba(21, 96, 206, 0.18);
-  --btn-soft-ink: #0F55B8;
-  --danger-soft: rgba(180, 35, 24, 0.08);
-  --danger-soft-hover: rgba(180, 35, 24, 0.16);
+  /* Night-shift palette: an ink-tinted neutral ramp carries every surface;
+     blue marks only selection and focus. The primary action is the logo's
+     navy (light) or an off-white lamp (dark); secondary is a raised surface. */
+  --btn-accent: #0B2145;
+  --btn-accent-hover: #04174B;
+  --btn-soft: #ECEFF4;
+  --btn-soft-hover: #E1E5EC;
+  --btn-soft-ink: #111827;
+  --danger-soft: transparent;
+  --danger-soft-hover: rgba(180, 35, 24, 0.08);
   --danger-ink: #B42318;
-  --page: #F2F5FA;
+  --page: #F5F7FA;
   --card: #ffffff;
-  --border: #DDE4EE;
-  --border-strong: #C2CDDD;
-  --text: #22314A;
-  --text-muted: #5A6B85;
-  --text-heading: #0B2145;
+  --border: rgba(17, 24, 39, 0.09);
+  --border-strong: rgba(17, 24, 39, 0.16);
+  --text: #1F2937;
+  --text-muted: #636C7F;
+  --text-heading: #111827;
   --input-bg: #ffffff;
-  --input-border: #C2CDDD;
-  --seg-bg: #E7EDF6;
+  --input-border: rgba(17, 24, 39, 0.16);
+  --seg-bg: #ECEFF4;
   --tab-bg: transparent;
   --tab-sel: #ffffff;
   --nav-bar: #ffffff;
   /* Recessed surface for cards nested inside a panel */
-  --sunken: #FAFAFA;
+  --sunken: #F7F8FB;
   /* Table zebra, one mechanism for both themes */
-  --zebra: rgba(11, 33, 69, 0.028);
+  --zebra: rgba(17, 24, 39, 0.025);
 }
 
 #app-root.theme-dark {
-  /* Black + yellow: greyscale surfaces, #FFC93C for every accent and
-     action (all filled buttons share it). Text has three steps (heading /
-     body / muted); green, lilac and clay only mark the data categories
-     (chemistry, lines, overlay) on title dots and status chips. */
+  /* Night shift: ink-tinted near-black surfaces (hue ~225, very low
+     saturation, so they read as grey), three text steps, and PRISMA's yellow
+     as the one lamp -- selection, focus, the active tab. Filled actions are
+     off-white with dark text. Green, lilac and clay only mark the data
+     categories (chemistry, lines, overlay); the HDF5 grid takes the yellow. */
   --accent: #FFC93C;
   --accent-hover: #FFD666;
   --accent-ink: #FFC93C;
   --accent-soft: rgba(255, 201, 60, 0.12);
-  --on-accent: #000000;
-  --on-btn: #000000;
-  --ink: #18181B;
-  --deep: #1F1F23;
+  --on-accent: #07080D;
+  --on-btn: #0B0D14;
+  --ink: #11141C;
+  --deep: #161A24;
   --beam: #FFC93C;
   --glow: #FFC93C;
-  --success: #4ADE80;
-  --purple: #C4B5FD;
+  --success: #4CC38A;
+  --purple: #B9A8F5;
   --overlay: #D6A28C;
-  --btn-accent: #FFC93C;
-  --btn-accent-hover: #FFD666;
-  --btn-soft: rgba(255, 201, 60, 0.14);
-  --btn-soft-hover: rgba(255, 201, 60, 0.24);
-  --btn-soft-ink: #FFC93C;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --danger-soft-hover: rgba(248, 113, 113, 0.24);
-  --danger-ink: #FCA5A5;
-  --page: #0F0F11;
-  --card: #18181B;
-  --border: #27272A;
-  --border-strong: #3F3F46;
-  --text: #D9DADC;
-  --text-muted: #A1A1AA;
-  --text-heading: #F4F4F5;
-  --input-bg: #131316;
-  --input-border: #3F3F46;
-  --seg-bg: #131316;
+  --btn-accent: #EEF0F5;
+  --btn-accent-hover: #FFFFFF;
+  --btn-soft: #1A1E28;
+  --btn-soft-hover: #232837;
+  --btn-soft-ink: #EEF0F5;
+  --danger-soft: transparent;
+  --danger-soft-hover: rgba(229, 72, 77, 0.12);
+  --danger-ink: #F08A8D;
+  --page: #0B0D14;
+  --card: #11141C;
+  --border: rgba(238, 240, 245, 0.08);
+  --border-strong: rgba(238, 240, 245, 0.14);
+  --text: #C9CED9;
+  --text-muted: #8A91A3;
+  --text-heading: #EEF0F5;
+  --input-bg: #0B0D14;
+  --input-border: rgba(238, 240, 245, 0.14);
+  --seg-bg: #0B0D14;
   --tab-bg: transparent;
-  --tab-sel: #18181B;
-  --nav-bar: #18181B;
-  --sunken: #141416;
-  --zebra: rgba(255, 255, 255, 0.03);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
-  --ring: 0 0 0 2px rgba(255, 201, 60, 0.55);
+  --tab-sel: #1A1E28;
+  --nav-bar: #11141C;
+  --sunken: #0E1119;
+  --zebra: rgba(238, 240, 245, 0.03);
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* Dash 4 core components (Dropdown, Slider inputs, Checklist, popovers) colour
@@ -177,20 +182,20 @@
    <body>, hence the body:has() selector alongside #app-root. */
 #app-root.theme-dark,
 body:has(#app-root.theme-dark) {
-  --Dash-Fill-Inverse-Strong: #18181B;
+  --Dash-Fill-Inverse-Strong: #11141C;
   --Dash-Fill-Interactive-Strong: #FFC93C;
-  --Dash-Fill-Interactive-Weak: rgba(255, 255, 255, 0.04);
-  --Dash-Fill-Disabled: rgba(255, 255, 255, 0.08);
-  --Dash-Fill-Primary-Hover: rgba(255, 255, 255, 0.06);
-  --Dash-Fill-Primary-Active: rgba(255, 255, 255, 0.10);
+  --Dash-Fill-Interactive-Weak: rgba(238, 240, 245, 0.04);
+  --Dash-Fill-Disabled: rgba(238, 240, 245, 0.08);
+  --Dash-Fill-Primary-Hover: rgba(238, 240, 245, 0.06);
+  --Dash-Fill-Primary-Active: rgba(238, 240, 245, 0.10);
   --Dash-Shading-Strong: rgba(0, 0, 0, 0.6);
   --Dash-Shading-Weak: rgba(0, 0, 0, 0.4);
-  --Dash-Stroke-Strong: #52525B;
-  --Dash-Stroke-Weak: #3F3F46;
-  --Dash-Text-Primary: #D9DADC;
-  --Dash-Text-Strong: #D9DADC;
-  --Dash-Text-Weak: #A1A1AA;
-  --Dash-Text-Disabled: rgba(217, 218, 220, 0.45);
+  --Dash-Stroke-Strong: rgba(238, 240, 245, 0.22);
+  --Dash-Stroke-Weak: rgba(238, 240, 245, 0.14);
+  --Dash-Text-Primary: #C9CED9;
+  --Dash-Text-Strong: #EEF0F5;
+  --Dash-Text-Weak: #8A91A3;
+  --Dash-Text-Disabled: rgba(201, 206, 217, 0.45);
 }
 
 html, body {
@@ -201,14 +206,14 @@ html, body {
 
 body:has(#app-root.theme-light) {
   background-color: var(--page);
-  color: #22314A;
+  color: #1F2937;
 }
 
 /* Dark until the app mounts (covers the "Loading..." splash). */
 body:not(:has(#app-root.theme-light)),
 body:has(#app-root.theme-dark) {
-  background-color: #0F0F11;
-  color: #D9DADC;
+  background-color: #0B0D14;
+  color: #C9CED9;
 }
 
 #app-root {
@@ -234,8 +239,8 @@ body:has(#app-root.theme-dark) {
   font-feature-settings: 'tnum' 1;
 }
 
-#app-root.theme-light { color: #22314A; }
-#app-root.theme-dark { color: #D9DADC; }
+#app-root.theme-light { color: #1F2937; }
+#app-root.theme-dark { color: #C9CED9; }
 
 /* ---- Cards / panels ---- */
 /* Elevation language: flat surfaces are separated by a border only.
@@ -262,18 +267,18 @@ body:has(#app-root.theme-dark) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   padding: 8px 16px;
   font-family: var(--font);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease,
-              box-shadow 0.15s ease;
+  transition: background 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease),
+              box-shadow 150ms var(--ease);
 }
 
 .btn:focus-visible {
@@ -283,7 +288,7 @@ body:has(#app-root.theme-dark) {
 
 .btn:active,
 #main-tabs .tab:active {
-  transform: translateY(1px);
+  transform: scale(0.98);
 }
 
 .btn-primary {
@@ -355,7 +360,7 @@ body:has(#app-root.theme-dark) {
   border-radius: var(--radius-sm);
   padding: 6px 10px;
   font-size: var(--fs-base);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 /* Single-line controls share one height so the Browse / Load rows on the
@@ -452,7 +457,7 @@ textarea.kosma-input {
 .app-header .app-about p,
 #app-root.theme-dark .app-header .app-brand-lead,
 #app-root.theme-dark .app-header .app-about p {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 .app-header .app-about summary {
@@ -467,7 +472,7 @@ textarea.kosma-input {
 }
 
 #app-root .app-header .theme-seg-btn {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root .app-header .theme-seg-btn:has(input:checked) {
@@ -504,14 +509,14 @@ textarea.kosma-input {
 .app-brand-title {
   margin: 0 !important;
   font-size: var(--fs-lg) !important;
-  font-weight: 700 !important;
+  font-weight: 600 !important;
   line-height: 1.2 !important;
-  letter-spacing: -0.03em;
+  letter-spacing: 0;
   color: var(--text-heading) !important;
 }
 
 .app-brand-name {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .app-brand-lead {
@@ -533,7 +538,7 @@ textarea.kosma-input {
 
 .app-about summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--accent-ink);
   list-style: none;
   user-select: none;
@@ -544,7 +549,7 @@ textarea.kosma-input {
 .app-about summary::before {
   content: '› ';
   display: inline-block;
-  transition: transform 0.15s ease;
+  transition: transform 150ms var(--ease);
 }
 
 .app-about[open] summary::before {
@@ -645,9 +650,9 @@ textarea.kosma-input {
   display: inline-flex !important;
   flex-direction: row !important;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   margin: 0;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--seg-bg);
   border: 1px solid var(--border);
@@ -674,12 +679,12 @@ textarea.kosma-input {
   border-radius: var(--radius-pill) !important;
   overflow: hidden;
   color: var(--text-muted) !important;
-  font-weight: 600 !important;
+  font-weight: 500 !important;
   font-size: 12px !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 150ms var(--ease), color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 
 .theme-opt,
@@ -703,7 +708,7 @@ textarea.kosma-input {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
   border-radius: var(--radius-pill) !important;
-  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35) !important;
+  box-shadow: none !important;
 }
 
 .theme-seg-btn:has(input:checked) .theme-opt,
@@ -773,7 +778,7 @@ textarea.kosma-input {
 }
 
 #app-root.theme-dark .theme-ico-moon {
-  box-shadow: inset -3px -1px 0 1px #D9DADC;
+  box-shadow: inset -3px -1px 0 1px #C9CED9;
 }
 
 #app-root.theme-dark .theme-ico-sun {
@@ -818,7 +823,7 @@ textarea.kosma-input {
 }
 
 .seg-control.seg-stack .seg-opt {
-  padding: 7px 10px;
+  padding: 8px 12px;
   width: 100%;
   border-radius: var(--radius-sm) !important;
 }
@@ -857,40 +862,35 @@ textarea.kosma-input {
   align-items: center;
   cursor: pointer;
   white-space: nowrap;
-  background: var(--seg-bg) !important;
-  color: var(--text) !important;
-  border: 1px solid var(--border-strong) !important;
-  border-left-width: 0 !important;
-  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  border: none !important;
+  border-radius: var(--radius-sm) !important;
   padding: 8px 10px !important;
-  font-weight: 600 !important;
+  font-weight: 500 !important;
   font-size: 14px !important;
   font-family: var(--font) !important;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   bottom: 0 !important;
   box-shadow: none;
-  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background 120ms var(--ease), color 120ms var(--ease), box-shadow 120ms var(--ease);
 }
 
 /* First tab of a group: left edge + rounded left corners. */
 #main-tabs .tab[class*="grp-"] {
-  border-left-width: 1px !important;
-  border-top-left-radius: var(--radius-sm) !important;
-  border-bottom-left-radius: var(--radius-sm) !important;
+  margin-left: 0;
 }
 
 /* Last tab of a group: rounded right corners + the space to the next group
    (on the right, so a group that wraps to a new row starts flush left). */
 #main-tabs .tab:has(+ .tab[class*="grp-"]),
 #main-tabs .tab:last-child {
-  margin-right: var(--s3);
-  border-top-right-radius: var(--radius-sm) !important;
-  border-bottom-right-radius: var(--radius-sm) !important;
+  margin-right: var(--s4);
 }
 
 #main-tabs .tab:hover {
-  background: var(--accent-soft) !important;
-  color: var(--accent-ink) !important;
+  background: var(--seg-bg) !important;
+  color: var(--text-heading) !important;
 }
 
 #main-tabs .tab:focus-visible {
@@ -903,32 +903,28 @@ textarea.kosma-input {
 #main-tabs .tab--selected,
 #main-tabs .tab.tab--selected {
   z-index: 1;
-  background: var(--accent) !important;
-  color: var(--on-accent) !important;
-  border-color: var(--accent) !important;
-  box-shadow: -1px 0 0 0 var(--accent), 0 2px 8px var(--accent-soft) !important;
+  background: var(--accent-soft) !important;
+  color: var(--text-heading) !important;
+  box-shadow: inset 0 -2px 0 0 var(--accent) !important;
 }
 
 #main-tabs .tab--selected:hover,
 #main-tabs .tab.tab--selected:hover {
-  background: var(--accent-hover) !important;
-  color: var(--on-accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--text-heading) !important;
 }
 
 /* Group caption above the first tab of each group, in the row gap. */
 #main-tabs .tab[class*="grp-"]::before {
   position: absolute;
-  left: 2px;
-  bottom: calc(100% + 6px);
+  left: 10px;
+  bottom: calc(100% + 4px);
   white-space: nowrap;
-  padding-left: 11px;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
   color: var(--text-muted);
-  background: radial-gradient(circle at 3px 55%,
-              var(--accent-ink) 0 3px, transparent 3.5px);
   pointer-events: none;
 }
 
@@ -941,7 +937,7 @@ textarea.kosma-input {
 
 #app-root.theme-dark #main-tabs .tab--selected,
 #app-root.theme-dark #main-tabs .tab.tab--selected {
-  box-shadow: -1px 0 0 0 var(--accent), 0 1px 4px rgba(0, 0, 0, 0.45) !important;
+  box-shadow: inset 0 -2px 0 0 var(--accent) !important;
 }
 
 /* Nested tabs → pills */
@@ -954,7 +950,7 @@ textarea.kosma-input {
   background: var(--seg-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 #grid-subtabs .tab,
@@ -963,9 +959,9 @@ textarea.kosma-input {
   border-radius: var(--radius-pill) !important;
   background: transparent !important;
   color: var(--text-muted) !important;
-  padding: 6px 14px !important;
+  padding: 6px 12px !important;
   font-size: 12px !important;
-  font-weight: 600 !important;
+  font-weight: 500 !important;
   bottom: 0 !important;
 }
 
@@ -1005,7 +1001,7 @@ textarea.kosma-input {
 
 /* Cards share the section height so the page fills the screen. */
 .load-section {
-  padding: 16px 18px !important;
+  padding: 20px !important;
   display: flex;
   flex-direction: column;
 }
@@ -1021,20 +1017,16 @@ textarea.kosma-input {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 6px !important;
+  margin: 0 0 8px !important;
   font-size: 15px !important;
-  font-weight: 700 !important;
+  font-weight: 500 !important;
   color: var(--text-heading) !important;
   border-bottom: 1px solid var(--border) !important;
-  padding-bottom: 10px !important;
+  padding-bottom: 12px !important;
 }
 
 .load-section-title .accent-bar {
-  width: 4px;
-  height: 16px;
-  border-radius: 2px;
-  background: var(--accent);
-  flex-shrink: 0;
+  display: none;
 }
 
 .load-section-title .accent-bar.overlay {
@@ -1044,7 +1036,7 @@ textarea.kosma-input {
 .load-section-desc {
   font-size: 12px !important;
   color: var(--text-muted) !important;
-  margin: 0 0 14px !important;
+  margin: 0 0 16px !important;
   line-height: 1.5 !important;
 }
 
@@ -1080,12 +1072,12 @@ textarea.kosma-input {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .load-card-title {
-  font-weight: 700;
+  font-weight: 500;
   font-size: 13px;
   color: var(--text-heading);
 }
@@ -1247,7 +1239,7 @@ textarea.kosma-input {
   display: inline-block;
   margin-right: 8px;
   color: var(--accent-ink);
-  transition: transform 0.12s ease;
+  transition: transform 120ms var(--ease);
 }
 
 .kosma-details[open] > summary {
@@ -1382,11 +1374,11 @@ textarea.kosma-input {
 #app-root.theme-dark h3,
 #app-root.theme-dark h4,
 #app-root.theme-dark label {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark p {
-  color: #D9DADC;
+  color: #C9CED9;
 }
 
 .page-intro {
@@ -1432,17 +1424,17 @@ textarea.kosma-input {
 #app-root.theme-dark table,
 #app-root.theme-dark th,
 #app-root.theme-dark td {
-  color: #D9DADC;
-  border-color: #27272A !important;
+  color: #C9CED9;
+  border-color: #1F2430 !important;
 }
 
 #app-root.theme-dark thead tr,
 #app-root.theme-dark th {
-  background-color: #1F1F23 !important;
+  background-color: #161A24 !important;
 }
 
 #app-root.theme-dark code {
-  background-color: #1F1F23;
+  background-color: #161A24;
   color: var(--text);
   padding: 1px 4px;
   border-radius: 3px;
@@ -1457,7 +1449,7 @@ textarea.kosma-input {
 
 #app-root.theme-dark .rc-slider-mark-text,
 #app-root.theme-dark .dash-slider-mark {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
   opacity: 1 !important;
 }
 
@@ -1470,7 +1462,7 @@ textarea.kosma-input {
 }
 
 #app-root.theme-dark .rc-slider-rail {
-  background-color: #27272A !important;
+  background-color: #1F2430 !important;
 }
 
 #app-root.theme-dark .rc-slider-track {
@@ -1478,13 +1470,13 @@ textarea.kosma-input {
 }
 
 #app-root.theme-dark .rc-slider-dot {
-  border-color: #D9DADC !important;
-  background-color: #18181B !important;
+  border-color: #C9CED9 !important;
+  background-color: #11141C !important;
 }
 
 #app-root.theme-dark .rc-slider-handle {
   border-color: var(--accent) !important;
-  background-color: #D9DADC !important;
+  background-color: #C9CED9 !important;
 }
 
 #app-root .rc-slider-track {
@@ -1523,9 +1515,9 @@ textarea.kosma-input {
 #app-root.theme-dark [class$="-placeholder"],
 #app-root.theme-dark [class$="-Input"],
 #app-root.theme-dark [class$="-ValueContainer"] {
-  background-color: #131316 !important;
-  color: #D9DADC !important;
-  border-color: #3F3F46 !important;
+  background-color: #0B0D14 !important;
+  color: #C9CED9 !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark .Select-placeholder,
@@ -1533,55 +1525,55 @@ textarea.kosma-input {
 #app-root.theme-dark .Select-value-label,
 #app-root.theme-dark div[class*="-singleValue"],
 #app-root.theme-dark div[class*="-placeholder"] {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark .Select-arrow,
 #app-root.theme-dark [class*="-indicatorContainer"] svg,
 #app-root.theme-dark [class*="-dropdownIndicator"] {
-  color: #D9DADC !important;
-  fill: #D9DADC !important;
+  color: #C9CED9 !important;
+  fill: #C9CED9 !important;
 }
 
 #app-root.theme-dark .VirtualizedSelectFocusedOption,
 #app-root.theme-dark .Select-option.is-focused,
 #app-root.theme-dark div[class*="-option"]:hover,
 #app-root.theme-dark [class$="-option"]:hover {
-  background-color: #27272A !important;
-  color: #D9DADC !important;
+  background-color: #1F2430 !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark .Select-option.is-selected,
 #app-root.theme-dark [class*="-option"][class*="selected"] {
   background-color: var(--accent-soft) !important;
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 body:has(#app-root.theme-dark) div[class*="-menu"],
 body:has(#app-root.theme-dark) div[class$="-menu"],
 body:has(#app-root.theme-dark) .Select-menu-outer,
 body:has(#app-root.theme-dark) .Select-menu {
-  background-color: #18181B !important;
-  color: #D9DADC !important;
-  border: 1px solid #3F3F46 !important;
+  background-color: #11141C !important;
+  color: #C9CED9 !important;
+  border: 1px solid #2E3442 !important;
 }
 
-body:has(#app-root.theme-dark) div[class*="-option"],
+body:has(#app-root.theme-dark) div[class*="-option"]:not(.dash-options-list),
 body:has(#app-root.theme-dark) .Select-option {
-  background-color: #18181B !important;
-  color: #D9DADC !important;
+  background-color: #11141C !important;
+  color: #C9CED9 !important;
 }
 
-body:has(#app-root.theme-dark) div[class*="-option"]:hover,
+body:has(#app-root.theme-dark) div[class*="-option"]:not(.dash-options-list):hover,
 body:has(#app-root.theme-dark) .Select-option:hover,
 body:has(#app-root.theme-dark) .Select-option.is-focused {
-  background-color: #27272A !important;
-  color: #D9DADC !important;
+  background-color: #1F2430 !important;
+  color: #C9CED9 !important;
 }
 
 body:has(#app-root.theme-dark) [class*="-MenuList"],
 body:has(#app-root.theme-dark) [class$="-MenuList"] {
-  background-color: #18181B !important;
+  background-color: #11141C !important;
 }
 
 /* ---- Larger dropdown menus: show more species/options at once ---- */
@@ -1602,7 +1594,7 @@ body:has(#app-root) [class$="-MenuList"] {
 #app-root.theme-dark .form-check-label,
 #app-root.theme-dark .dash-radioitems label,
 #app-root.theme-dark .dash-checklist label {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 /* ---- Dark: catch remaining light inline backgrounds ---- */
@@ -1613,71 +1605,71 @@ body:has(#app-root) [class$="-MenuList"] {
 #app-root.theme-dark [style*="background-color: #ffffff"],
 #app-root.theme-dark [style*="background-color: white"],
 #app-root.theme-dark [style*="background: white"] {
-  background-color: #18181B !important;
-  border-color: #27272A !important;
-  color: #D9DADC !important;
+  background-color: #11141C !important;
+  border-color: #1F2430 !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not(.theme-seg-input):not(.seg-input),
 #app-root.theme-dark textarea {
-  background-color: #131316 !important;
-  color: #D9DADC !important;
-  border-color: #3F3F46 !important;
+  background-color: #0B0D14 !important;
+  color: #C9CED9 !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark button[style*="background-color: #eee"],
 #app-root.theme-dark button[style*="background-color: #f7f7f7"] {
-  background-color: #27272A !important;
-  color: #D9DADC !important;
-  border-color: #3F3F46 !important;
+  background-color: #1F2430 !important;
+  color: #C9CED9 !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark [style*="color: #666"],
 #app-root.theme-dark [style*="color: '#666"],
 #app-root.theme-dark span[style*="color: rgb(102, 102, 102)"] {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark [style*="color: #333"],
 #app-root.theme-dark [style*="color: '#333"] {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark [style*="color: #555"],
 #app-root.theme-dark [style*="color: '#555"] {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 #app-root.theme-dark [style*="border-bottom: 1px solid #eee"] {
-  border-bottom-color: #27272A !important;
+  border-bottom-color: #1F2430 !important;
 }
 
 /* Model setup */
 #app-root.theme-dark #model-setup-panel table {
-  background-color: #18181B !important;
-  border-color: #3F3F46 !important;
+  background-color: #11141C !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark #model-setup-panel th,
 #app-root.theme-dark #model-setup-panel td {
-  background-color: #18181B !important;
-  color: #D9DADC !important;
-  border-color: #3F3F46 !important;
+  background-color: #11141C !important;
+  color: #C9CED9 !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark #model-setup-panel thead tr,
 #app-root.theme-dark #model-setup-panel th {
-  background-color: #1F1F23 !important;
+  background-color: #161A24 !important;
 }
 
 #app-root.theme-dark #model-setup-panel div[style*="background"],
 #app-root.theme-dark #model-setup-panel [style*="backgroundColor"] {
-  background-color: #18181B !important;
-  border-color: #3F3F46 !important;
+  background-color: #11141C !important;
+  border-color: #2E3442 !important;
 }
 
 #app-root.theme-dark #model-setup-panel [style*="color: #1a1a2e"] {
-  color: #D9DADC !important;
+  color: #C9CED9 !important;
 }
 
 /* Scrollbars */
@@ -1687,16 +1679,16 @@ body:has(#app-root) [class$="-MenuList"] {
 }
 
 #app-root.theme-dark ::-webkit-scrollbar-track {
-  background: #18181B;
+  background: #11141C;
 }
 
 #app-root.theme-dark ::-webkit-scrollbar-thumb {
-  background: #3F3F46;
+  background: #2E3442;
   border-radius: 5px;
 }
 
 #app-root.theme-dark ::-webkit-scrollbar-thumb:hover {
-  background: #D9DADC;
+  background: #C9CED9;
 }
 
 #app-root.theme-dark .dash-loading,
@@ -1705,9 +1697,9 @@ body:has(#app-root) [class$="-MenuList"] {
 }
 
 #app-root.theme-dark .rc-slider-tooltip-inner {
-  background-color: #27272A !important;
-  color: #D9DADC !important;
-  border: 1px solid #3F3F46 !important;
+  background-color: #1F2430 !important;
+  color: #C9CED9 !important;
+  border: 1px solid #2E3442 !important;
 }
 
 #app-root.theme-dark a {
@@ -1718,7 +1710,7 @@ body:has(#app-root) [class$="-MenuList"] {
 }
 
 #app-root.theme-dark a:hover {
-  color: #D9DADC;
+  color: #C9CED9;
   text-decoration-color: currentColor;
 }
 
@@ -1739,7 +1731,7 @@ body:has(#app-root) [class$="-MenuList"] {
   cursor: pointer;
   padding: 4px 10px;
   border-radius: 6px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
   font-size: 12px;
 }
 
@@ -1759,7 +1751,7 @@ body:has(#app-root) [class$="-MenuList"] {
 }
 
 #app-root.theme-dark #export-format-selector label {
-  color: #D9DADC;
+  color: #C9CED9;
 }
 
 /* ---- Probe ranking ---- */
@@ -1825,7 +1817,7 @@ body:has(#app-root) [class$="-MenuList"] {
   width: 0%;
   background: var(--accent);
   border-radius: 99px;
-  transition: width 0.25s ease;
+  transition: width 250ms var(--ease);
 }
 
 .probe-progress-label {
@@ -1877,7 +1869,7 @@ body:has(#app-root) [class$="-MenuList"] {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   line-height: 1.2;
   min-height: 34px;
@@ -1980,7 +1972,7 @@ body:has(#app-root) [class$="-MenuList"] {
 .ai-step-num {
   display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
   border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent);
-  font-size: var(--fs-sm); font-weight: 700;
+  font-size: var(--fs-sm); font-weight: 600;
 }
 .ai-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 22px;
@@ -2027,7 +2019,7 @@ body:has(#app-root) [class$="-MenuList"] {
 
 #app-root.theme-dark ::selection {
   background: rgba(255, 201, 60, 0.30);
-  color: #D9DADC;
+  color: #C9CED9;
 }
 
 /* ---- Inline radio / checklist groups (_RADIO in app.py) -----------------
@@ -2065,4 +2057,21 @@ body:has(#app-root) [class$="-MenuList"] {
   .fit-fig-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Paths read as instrument readouts: Plex Mono, so a long directory is
+   scannable character by character and lines up across the six loaders. */
+.load-card .kosma-input,
+.load-card .kosma-input input {
+  font-family: var(--mono) !important;
+  font-size: var(--fs-sm) !important;
+}
+
+/* The dark dropdown rule above matches [class$="-option"], which also
+   catches Dash 4 checklist/radio rows (.dash-options-list-option) and paints
+   a stray input-coloured box behind every checkbox. Same specificity, later
+   in the file, so this wins. (The popover rule's div[class*="-option"] skips
+   .dash-options-list for the same reason.) */
+#app-root.theme-dark .dash-options-list-option {
+  background-color: transparent !important;
 }

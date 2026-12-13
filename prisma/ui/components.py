@@ -292,7 +292,7 @@ def _fit_line_row(index, map_path=''):
         dcc.Dropdown(id={'type': 'fit-line', 'index': index}, options=[], value=None,
                      searchable=True, clearable=True, placeholder='Line, e.g. CO(3-2)',
                      style={'fontSize': '13px'}),
-        _path('map', 'Browse or paste /path/to/map.fits',
+        _path('map', '/path/to/map.fits',
               'Open a file window and pick the observed 2-D FITS map', map_path),
         _path('err', 'e.g. 0.05 or /path/to/error.fits',
               'Open a file window and pick the error FITS map'),

@@ -45,7 +45,7 @@ def build_layout(default_dir='', recursive=False):
                     html.Span('PRISMA', className='app-brand-name'),
                 ], id='app-title', className='app-brand-title'),
                 html.P(
-                    'PDR Results Interactive Simulation Mapping & Analysis.',
+                    'PDR Results Interactive Simulation Mapping & Analysis',
                     id='app-subtitle',
                     className='app-brand-lead',
                 ),

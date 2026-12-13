@@ -94,7 +94,7 @@ def _model_pv_tab():
             _section('Observed spectrum (optional) — FITS cube / CLASS MATRIX', _fields(
                 _field('FITS file path', _path_browse_row(
                     'obs-fits-path', 'btn-browse-obs-fits',
-                    placeholder='Browse or paste /path/to/cube.fits',
+                    placeholder='/path/to/cube.fits',
                     browse_title='Open a file window and pick a FITS cube or CLASS MATRIX file',
                 ), span='full'),
                 _field('HDU index', _num('obs-hdu', value=1, min=0, max=NUM_INPUT_MAX, step=1)),
@@ -206,7 +206,7 @@ def _cube_viewer_tab():
             _section('Load cube', _fields(
                 _field('FITS file or directory', _path_browse_row(
                     'cv-path', 'btn-browse-cv-path',
-                    placeholder='Browse or paste /path/to/cube.fits or folder',
+                    placeholder='/path/to/cube.fits or folder',
                     browse_title='Open a file window and pick any FITS cube '
                                  'in the folder you want to load',
                 ), span='full'),

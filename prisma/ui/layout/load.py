@@ -10,13 +10,9 @@ def tab_load(default_dir, recursive):
     return dcc.Tab(label='Load', value='load', className='grp-data',
             style=_TAB_STYLE, selected_style=_TAB_SEL,
             children=[
-        html.Div(style={'paddingTop': '14px'}, children=[
-            html.P('Load model grids and line-intensity directories to explore PDR models. '
-                   'Click Browse to open a file window on this computer and pick any '
-                   'model file in the folder you want (the folder is filled in for you), '
-                   'or paste a path. Primary grids drive the parameter sliders; overlay '
-                   'grids appear as dashed lines for comparison (e.g. attenuated vs. '
-                   'unattenuated models).',
+        html.Div(style={'paddingTop': '16px'}, children=[
+            html.P('Browse opens a file window: pick any model file and its folder is '
+                   'filled in. Or paste a path.',
                    style=_PAGE_INTRO),
 
             html.Div(className='load-grid', children=[
@@ -38,7 +34,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='dir-input', type='text', value=default_dir,
-                                    placeholder='Browse or paste /path/to/pdrgrid_hdf5',
+                                    placeholder='/path/to/pdrgrid_hdf5',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-dir'),
@@ -65,7 +61,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='chem-dir-input', type='text', value='',
-                                    placeholder='Browse or paste /path/to/chemistrygrid',
+                                    placeholder='/path/to/chemistrygrid',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-chem'),
@@ -93,7 +89,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='simline-dir-input', type='text', value='',
-                                    placeholder='Browse or paste /path/to/line/intensities',
+                                    placeholder='/path/to/line/intensities',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-simline'),
@@ -139,7 +135,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='overlay-dir-input', type='text', value='',
-                                    placeholder='Browse or paste /path/to/attenuated_grid_hdf5',
+                                    placeholder='/path/to/attenuated_grid_hdf5',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-overlay'),
@@ -167,7 +163,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='chem-overlay-dir-input', type='text', value='',
-                                    placeholder='Browse or paste /path/to/attenuated_chemistrygrid',
+                                    placeholder='/path/to/attenuated_chemistrygrid',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-chem-overlay'),
@@ -196,7 +192,7 @@ def tab_load(default_dir, recursive):
                             html.Div([
                                 dcc.Input(
                                     id='simline-overlay-dir-input', type='text', value='',
-                                    placeholder='Browse or paste /path/to/attenuated/line/intensities',
+                                    placeholder='/path/to/attenuated/line/intensities',
                                     className='kosma-input',
                                 ),
                                 _browse_btn('btn-browse-simline-overlay'),
